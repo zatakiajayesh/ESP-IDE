@@ -1,0 +1,563 @@
+// File SD Card add-on for ESP IDE
+
+/*
+{
+  "id": "FileSDCard",
+  "name": "File SD Card",
+  "description": "Read and write files on an SD card, plus common MicroPython filesystem operations.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["SD Card", "Files", "Storage", "Filesystem", "MicroPython"],
+  "screenshots": ["SD-Card1.png", "SD-Card2.png", "SD-Card3.png"],
+  "changelog": "v1.0.0 - Initial SD card and file block set."
+}
+*/
+
+function addFileSdCardLib() {
+  if (!Blockly.Python.definitions_['file_sd_card_lib']) {
+    Blockly.Python.definitions_['file_sd_card_lib'] = `
+try:
+    import uos as os
+except ImportError:
+    import os
+
+try:
+    from machine import SDCard
+except ImportError:
+    SDCard = None
+
+_sd_card = None
+`;
+  }
+}
+
+Blockly.Python['file_open'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var filename = Blockly.Python.valueToCode(block, 'FILENAME', Blockly.Python.ORDER_ATOMIC) || "''";
+  var mode = block.getFieldValue('MODE') || 'a';
+  var binary = block.getFieldValue('BINARY') === 'TRUE';
+  var modeText = mode + (binary ? 'b' : '');
+  return name + ' = open(' + filename + ', ' + Blockly.Python.quote_(modeText) + ')\n';
+};
+
+Blockly.Python['file_open_text_write'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var filename = Blockly.Python.valueToCode(block, 'FILENAME', Blockly.Python.ORDER_ATOMIC) || "''";
+  return name + ' = open(' + filename + ', "w")\n';
+};
+
+Blockly.Python['file_open_text_read'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var filename = Blockly.Python.valueToCode(block, 'FILENAME', Blockly.Python.ORDER_ATOMIC) || "''";
+  return name + ' = open(' + filename + ', "r")\n';
+};
+
+Blockly.Python['file_write'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var data = Blockly.Python.valueToCode(block, 'DATA', Blockly.Python.ORDER_ATOMIC) || "''";
+  return name + '.write(' + data + ')\n';
+};
+
+Blockly.Python['file_write_line'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var data = Blockly.Python.valueToCode(block, 'DATA', Blockly.Python.ORDER_ATOMIC) || "''";
+  return name + '.write(str(' + data + ') + "\\n")\n';
+};
+
+Blockly.Python['file_write_byte'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var byte = Blockly.Python.valueToCode(block, 'BYTE', Blockly.Python.ORDER_ATOMIC) || '0';
+  return name + '.write(bytes([(' + byte + ') & 0xff]))\n';
+};
+
+Blockly.Python['file_read'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return [name + '.read()', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['file_close'] = function(block) {
+  addFileSdCardLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return name + '.close()\n';
+};
+
+Blockly.Python['file_listdir'] = function(block) {
+  addFileSdCardLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'/'";
+  return 'os.listdir(' + path + ')';
+};
+
+Blockly.Python['file_mkdir'] = function(block) {
+  addFileSdCardLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'new_folder'";
+  return 'os.mkdir(' + path + ')\n';
+};
+
+Blockly.Python['file_delete'] = function(block) {
+  addFileSdCardLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'file.txt'";
+  return 'os.remove(' + path + ')\n';
+};
+
+Blockly.Python['file_mount'] = function(block) {
+  addFileSdCardLib();
+  var mountPoint = Blockly.Python.valueToCode(block, 'MOUNT', Blockly.Python.ORDER_ATOMIC) || "'/sd'";
+  return '_sd_card = SDCard() if SDCard is not None else None\n' +
+    'if _sd_card is not None:\n' +
+    '    os.mount(_sd_card, ' + mountPoint + ')\n';
+};
+
+Blockly.Python['file_unmount'] = function(block) {
+  addFileSdCardLib();
+  var mountPoint = Blockly.Python.valueToCode(block, 'MOUNT', Blockly.Python.ORDER_ATOMIC) || "'/sd'";
+  return 'os.umount(' + mountPoint + ')\n';
+};
+
+function sdFileReporter_(label, blockName, codeName, outputCheck) {
+  Blockly.Python[blockName] = function(block) {
+    addFileSdCardLib();
+    var path = '';
+    if (block.inputList && block.inputList.some(function(input) { return input.name === 'PATH'; })) {
+      path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'/'";
+    }
+    if (path) return [codeName + '(' + path + ')', Blockly.Python.ORDER_FUNCTION_CALL];
+    return [codeName + '()', Blockly.Python.ORDER_FUNCTION_CALL];
+  };
+
+  Blockly.Blocks[blockName] = {
+    init: function() {
+      this.appendDummyInput().appendField(label);
+      this.setOutput(true, outputCheck || null);
+      this.setColour('#b96b78');
+    }
+  };
+}
+
+sdFileReporter_('uname', 'file_uname', 'os.uname', 'Object');
+sdFileReporter_('urandom', 'file_urandom', 'os.urandom', null);
+sdFileReporter_('getcwd', 'file_getcwd', 'os.getcwd', 'String');
+sdFileReporter_('listdir', 'file_ilistdir', 'os.listdir', 'Array');
+sdFileReporter_('readblocks', 'file_readblocks', 'os.readblocks', 'Array');
+sdFileReporter_('writeblocks', 'file_writeblocks', 'os.writeblocks', null);
+
+Blockly.Python['file_chdir'] = function(block) {
+  addFileSdCardLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'/'";
+  return 'os.chdir(' + path + ')\n';
+};
+
+Blockly.Python['file_rmdir'] = function(block) {
+  addFileSdCardLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'folder'";
+  return 'os.rmdir(' + path + ')\n';
+};
+
+Blockly.Python['file_rename'] = function(block) {
+  addFileSdCardLib();
+  var oldName = Blockly.Python.valueToCode(block, 'OLD', Blockly.Python.ORDER_ATOMIC) || "'old.txt'";
+  var newName = Blockly.Python.valueToCode(block, 'NEW', Blockly.Python.ORDER_ATOMIC) || "'new.txt'";
+  return 'os.rename(' + oldName + ', ' + newName + ')\n';
+};
+
+Blockly.Python['file_stat'] = function(block) {
+  addFileSdCardLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'file.txt'";
+  return ['os.stat(' + path + ')', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['file_statvfs'] = function(block) {
+  addFileSdCardLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'/'";
+  return ['os.statvfs(' + path + ')', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['file_sync'] = function(block) {
+  addFileSdCardLib();
+  return 'os.sync()\n';
+};
+
+Blockly.Python['file_dupterm'] = function(block) {
+  addFileSdCardLib();
+  var stream = Blockly.Python.valueToCode(block, 'STREAM', Blockly.Python.ORDER_ATOMIC) || 'None';
+  return 'os.dupterm(' + stream + ')\n';
+};
+
+Blockly.Python['file_mount_object'] = function(block) {
+  addFileSdCardLib();
+  var mountPoint = Blockly.Python.valueToCode(block, 'MOUNT', Blockly.Python.ORDER_ATOMIC) || "'/sd'";
+  return 'os.mount(_sd_card, ' + mountPoint + ')\n';
+};
+
+Blockly.Python['file_readblocks_value'] = function(block) {
+  addFileSdCardLib();
+  var blockNumber = Blockly.Python.valueToCode(block, 'BLOCK', Blockly.Python.ORDER_ATOMIC) || '0';
+  var buffer = Blockly.Python.valueToCode(block, 'BUFFER', Blockly.Python.ORDER_ATOMIC) || 'bytearray(512)';
+  return ['os.readblocks(' + blockNumber + ', ' + buffer + ')', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['file_writeblocks_value'] = function(block) {
+  addFileSdCardLib();
+  var blockNumber = Blockly.Python.valueToCode(block, 'BLOCK', Blockly.Python.ORDER_ATOMIC) || '0';
+  var buffer = Blockly.Python.valueToCode(block, 'BUFFER', Blockly.Python.ORDER_ATOMIC) || 'bytearray(512)';
+  return 'os.writeblocks(' + blockNumber + ', ' + buffer + ')\n';
+};
+
+Blockly.Python['file_ioctl'] = function(block) {
+  addFileSdCardLib();
+  var operation = Blockly.Python.valueToCode(block, 'OP', Blockly.Python.ORDER_ATOMIC) || '0';
+  var argument = Blockly.Python.valueToCode(block, 'ARG', Blockly.Python.ORDER_ATOMIC) || '0';
+  return ['os.ioctl(_sd_card, ' + operation + ', ' + argument + ')', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+function sdPathStatement_(label, blockName, green) {
+  Blockly.Blocks[blockName] = {
+    init: function() {
+      this.appendDummyInput().appendField(label);
+      this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setColour(green ? '#b96b78' : '#a6535b');
+    }
+  };
+}
+
+Blockly.Blocks['file_open'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('open File')
+      .appendField(new Blockly.FieldVariable('file'), 'NAME');
+    this.appendValueInput('FILENAME').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('file name');
+    this.appendDummyInput()
+      .appendField('mode')
+      .appendField(new Blockly.FieldDropdown([
+        ['Append', 'a'], ['Read', 'r'], ['Write', 'w'], ['Exclusive', 'x']
+      ]), 'MODE');
+    this.appendDummyInput()
+      .appendField('open in binary mode')
+      .appendField(new Blockly.FieldCheckbox('FALSE'), 'BINARY');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+function fileTextBlock_(name, label, readMode) {
+  Blockly.Blocks[name] = {
+    init: function() {
+      this.appendDummyInput()
+        .appendField(label)
+        .appendField(new Blockly.FieldVariable('file'), 'NAME');
+      this.appendValueInput('FILENAME').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('filename');
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setColour('#5c6bc0');
+    }
+  };
+}
+
+fileTextBlock_('file_open_text_write', 'Open text file for writing');
+fileTextBlock_('file_open_text_read', 'Open text file for reading');
+
+Blockly.Blocks['file_write'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Write to file')
+      .appendField(new Blockly.FieldVariable('file'), 'NAME');
+    this.appendValueInput('DATA').setAlign(Blockly.ALIGN_RIGHT).appendField('Data');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['file_write_line'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('write line to file')
+      .appendField(new Blockly.FieldVariable('file'), 'NAME');
+    this.appendValueInput('DATA').setAlign(Blockly.ALIGN_RIGHT).appendField('Line contents');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['file_write_byte'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Write single byte to file')
+      .appendField(new Blockly.FieldVariable('file'), 'NAME');
+    this.appendValueInput('BYTE')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Byte');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['file_read'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Read data from the file')
+      .appendField(new Blockly.FieldVariable('file'), 'NAME');
+    this.setOutput(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['file_close'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('close file')
+      .appendField(new Blockly.FieldVariable('file'), 'NAME');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['file_listdir'] = {
+  init: function() {
+    this.appendDummyInput().appendField('List files');
+    this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setOutput(true, 'Array');
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['file_mkdir'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Create new folder');
+    this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('name');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#a6535b');
+  }
+};
+
+Blockly.Blocks['file_delete'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Delete file');
+    this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('filename');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#a6535b');
+  }
+};
+
+Blockly.Blocks['file_mount'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Mount SD Card');
+    this.appendValueInput('MOUNT').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('mount point');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_unmount'] = {
+  init: function() {
+    this.appendDummyInput().appendField('unmount');
+    this.appendValueInput('MOUNT').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_chdir'] = {
+  init: function() {
+    this.appendDummyInput().appendField('chdir');
+    this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_rmdir'] = {
+  init: function() {
+    this.appendDummyInput().appendField('rmdir');
+    this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_rename'] = {
+  init: function() {
+    this.appendDummyInput().appendField('rename');
+    this.appendValueInput('OLD').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('NEW').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_stat'] = {
+  init: function() {
+    this.appendDummyInput().appendField('stat');
+    this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setOutput(true, 'Array');
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_statvfs'] = {
+  init: function() {
+    this.appendDummyInput().appendField('statvfs');
+    this.appendValueInput('PATH').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setOutput(true, 'Array');
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_sync'] = {
+  init: function() {
+    this.appendDummyInput().appendField('sync');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_dupterm'] = {
+  init: function() {
+    this.appendDummyInput().appendField('dupterm');
+    this.appendValueInput('STREAM').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_mount_object'] = {
+  init: function() {
+    this.appendDummyInput().appendField('mount');
+    this.appendValueInput('MOUNT').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_readblocks_value'] = {
+  init: function() {
+    this.appendDummyInput().appendField('readblocks');
+    this.appendValueInput('BLOCK').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('BUFFER').setAlign(Blockly.ALIGN_RIGHT);
+    this.setOutput(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_writeblocks_value'] = {
+  init: function() {
+    this.appendDummyInput().appendField('writeblocks');
+    this.appendValueInput('BLOCK').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('BUFFER').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+Blockly.Blocks['file_ioctl'] = {
+  init: function() {
+    this.appendDummyInput().appendField('ioctl');
+    this.appendValueInput('OP').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('ARG').setAlign(Blockly.ALIGN_RIGHT);
+    this.setOutput(true, null);
+    this.setColour('#b96b78');
+  }
+};
+
+<!toolbox!>
+
+<category name="File SD Card" colour="#5c6bc0">
+  <block type="file_open">
+    <value name="FILENAME"><shadow type="text"><field name="TEXT">file.txt</field></shadow></value>
+  </block>
+  <block type="file_open_text_write">
+    <value name="FILENAME"><shadow type="text"><field name="TEXT">file.txt</field></shadow></value>
+  </block>
+  <block type="file_open_text_read">
+    <value name="FILENAME"><shadow type="text"><field name="TEXT">file.txt</field></shadow></value>
+  </block>
+  <block type="file_write">
+    <value name="DATA"><shadow type="text"><field name="TEXT">contents</field></shadow></value>
+  </block>
+  <block type="file_write_line">
+    <value name="DATA"><shadow type="text"><field name="TEXT">Line contents</field></shadow></value>
+  </block>
+  <block type="file_write_byte">
+    <value name="BYTE"><shadow type="math_number"><field name="NUM">80</field></shadow></value>
+  </block>
+  <block type="file_read"></block>
+  <block type="file_close"></block>
+  <block type="file_listdir">
+    <value name="PATH"><shadow type="text"><field name="TEXT">/</field></shadow></value>
+  </block>
+  <block type="file_mkdir">
+    <value name="PATH"><shadow type="text"><field name="TEXT">/new_folder</field></shadow></value>
+  </block>
+  <block type="file_delete">
+    <value name="PATH"><shadow type="text"><field name="TEXT">/file.txt</field></shadow></value>
+  </block>
+  <block type="file_mount">
+    <value name="MOUNT"><shadow type="text"><field name="TEXT">/sd</field></shadow></value>
+  </block>
+  <block type="file_unmount">
+    <value name="MOUNT"><shadow type="text"><field name="TEXT">/sd</field></shadow></value>
+  </block>
+  <block type="file_ilistdir"></block>
+  <block type="file_uname"></block>
+  <block type="file_urandom"></block>
+  <block type="file_chdir">
+    <value name="PATH"><shadow type="text"><field name="TEXT">/sd</field></shadow></value>
+  </block>
+  <block type="file_getcwd"></block>
+  <block type="file_rmdir">
+    <value name="PATH"><shadow type="text"><field name="TEXT">folder</field></shadow></value>
+  </block>
+  <block type="file_rename">
+    <value name="OLD"><shadow type="text"><field name="TEXT">old.txt</field></shadow></value>
+    <value name="NEW"><shadow type="text"><field name="TEXT">new.txt</field></shadow></value>
+  </block>
+  <block type="file_stat">
+    <value name="PATH"><shadow type="text"><field name="TEXT">file.txt</field></shadow></value>
+  </block>
+  <block type="file_statvfs">
+    <value name="PATH"><shadow type="text"><field name="TEXT">/</field></shadow></value>
+  </block>
+  <block type="file_sync"></block>
+  <block type="file_dupterm">
+    <value name="STREAM"><shadow type="text"><field name="TEXT">None</field></shadow></value>
+  </block>
+  <block type="file_mount_object">
+    <value name="MOUNT"><shadow type="text"><field name="TEXT">/sd</field></shadow></value>
+  </block>
+  <block type="file_readblocks_value">
+    <value name="BLOCK"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
+    <value name="BUFFER"><shadow type="text"><field name="TEXT">bytearray(512)</field></shadow></value>
+  </block>
+  <block type="file_writeblocks_value">
+    <value name="BLOCK"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
+    <value name="BUFFER"><shadow type="text"><field name="TEXT">bytearray(512)</field></shadow></value>
+  </block>
+  <block type="file_ioctl">
+    <value name="OP"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
+    <value name="ARG"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
+  </block>
+</category>

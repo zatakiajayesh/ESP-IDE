@@ -1,0 +1,270 @@
+// HTTP Client add-on for ESP IDE
+
+/*
+{
+  "id": "HTTPClient",
+  "name": "HTTP Client",
+  "description": "HTTP GET and POST blocks using xrequests and response helper blocks.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["HTTP", "HTTP Client", "GET", "POST", "JSON", "Network"],
+  "screenshots": ["http_client.png", "xrequest.png"],
+  "changelog": "v1.0.0 - Initial HTTP client block set."
+}
+*/
+
+function addHttpClientLib() {
+  if (!Blockly.Python.definitions_['http_client_lib']) {
+    Blockly.Python.definitions_['http_client_lib'] = `
+try:
+
+import xrequests
+except ImportError:
+xrequests = None
+
+try:
+import ujson
+except ImportError:
+import json as ujson
+`;
+  }
+}
+
+Blockly.Python['http_make_get'] = function(block) {
+  addHttpClientLib();
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var url = Blockly.Python.valueToCode(block, 'URL', Blockly.Python.ORDER_ATOMIC) || "''";
+  var headers = Blockly.Python.valueToCode(block, 'HEADERS', Blockly.Python.ORDER_ATOMIC) || 'None';
+  var params = Blockly.Python.valueToCode(block, 'PARAMS', Blockly.Python.ORDER_ATOMIC);
+
+  if (params) {
+    return varName + ' = xrequests.get(' + url + ', params=' + params + ', headers=' + headers + ')\n';
+  }
+  return varName + ' = xrequests.get(' + url + ', headers=' + headers + ')\n';
+};
+
+Blockly.Python['http_make_get_simple'] = function(block) {
+  addHttpClientLib();
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var url = Blockly.Python.valueToCode(block, 'URL', Blockly.Python.ORDER_ATOMIC) || "''";
+  return varName + ' = xrequests.get(' + url + ')\n';
+};
+
+Blockly.Python['http_make_post'] = function(block) {
+  addHttpClientLib();
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var url = Blockly.Python.valueToCode(block, 'URL', Blockly.Python.ORDER_ATOMIC) || "''";
+  var data = Blockly.Python.valueToCode(block, 'DATA', Blockly.Python.ORDER_ATOMIC) || 'None';
+  var headers = Blockly.Python.valueToCode(block, 'HEADERS', Blockly.Python.ORDER_ATOMIC) || 'None';
+  return varName + ' = xrequests.post(' + url + ', data=' + data + ', headers=' + headers + ')\n';
+};
+
+Blockly.Python['http_make_post_json'] = function(block) {
+  addHttpClientLib();
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var url = Blockly.Python.valueToCode(block, 'URL', Blockly.Python.ORDER_ATOMIC) || "''";
+  var data = Blockly.Python.valueToCode(block, 'DATA', Blockly.Python.ORDER_ATOMIC) || '{}';
+  var jsonValue = Blockly.Python.valueToCode(block, 'JSON', Blockly.Python.ORDER_ATOMIC);
+  var headers = Blockly.Python.valueToCode(block, 'HEADERS', Blockly.Python.ORDER_ATOMIC) || 'None';
+
+  if (jsonValue) {
+    return varName + ' = xrequests.post(' + url + ', data=' + data + ', json=' + jsonValue + ', headers=' + headers + ')\n';
+  }
+  return varName + ' = xrequests.post(' + url + ', data=' + data + ', headers=' + headers + ')\n';
+};
+
+Blockly.Python['http_status'] = function(block) {
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return [varName + '.status_code', Blockly.Python.ORDER_MEMBER];
+};
+
+Blockly.Python['http_text'] = function(block) {
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return [varName + '.text', Blockly.Python.ORDER_MEMBER];
+};
+
+Blockly.Python['http_encoding'] = function(block) {
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return [varName + '.encoding', Blockly.Python.ORDER_MEMBER];
+};
+
+Blockly.Python['http_json'] = function(block) {
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return [varName + '.json()', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['http_json_value'] = function(block) {
+  var varName = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  var item = Blockly.Python.valueToCode(block, 'ITEM', Blockly.Python.ORDER_ATOMIC) || "''";
+  return [varName + '.json().get(' + item + ')', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Blocks['http_make_get'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Make HTTP GET Request URL')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME');
+    this.appendValueInput('URL').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('PARAMS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('params');
+    this.appendValueInput('HEADERS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('headers');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['http_make_get_simple'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Make HTTP GET Request URL')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME');
+    this.appendValueInput('URL').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['http_make_post'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Make HTTP POST Request URL')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME');
+    this.appendValueInput('URL').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('DATA').setAlign(Blockly.ALIGN_RIGHT).appendField('data');
+    this.appendValueInput('HEADERS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('headers');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['http_make_post_json'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Make HTTP POST Request URL')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME');
+    this.appendValueInput('URL').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('DATA').setAlign(Blockly.ALIGN_RIGHT).appendField('data');
+    this.appendValueInput('JSON').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('json');
+    this.appendValueInput('HEADERS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('headers');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+function addHttpReporter_(label, blockName, outputCheck) {
+  Blockly.Blocks[blockName] = {
+    init: function() {
+      this.appendDummyInput()
+        .appendField(label)
+        .appendField(new Blockly.FieldVariable('response'), 'NAME');
+      this.setOutput(true, outputCheck || null);
+      this.setColour('#5c6bc0');
+    }
+  };
+}
+
+addHttpReporter_('Get status code', 'http_status', 'Number');
+addHttpReporter_('Get text', 'http_text', 'String');
+addHttpReporter_('Get encoding', 'http_encoding', 'String');
+addHttpReporter_('Get JSON', 'http_json', 'Object');
+
+Blockly.Blocks['http_json_value'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Get value of item')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME')
+      .appendField('from JSON');
+    this.appendValueInput('ITEM').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setOutput(true, null);
+    this.setColour('#5c6bc0');
+  }
+};
+
+Blockly.Blocks['xrequests_get'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Make xrequests GET Request URL')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME');
+    this.appendValueInput('URL').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('PARAMS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('params');
+    this.appendValueInput('HEADERS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('headers');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#4caf50');
+  }
+};
+
+Blockly.Python['xrequests_get'] = Blockly.Python['http_make_get'];
+
+Blockly.Blocks['xrequests_post'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Make xrequests POST Request URL')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME');
+    this.appendValueInput('URL').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('DATA').setAlign(Blockly.ALIGN_RIGHT).appendField('data');
+    this.appendValueInput('HEADERS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('headers');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#4caf50');
+  }
+};
+
+Blockly.Python['xrequests_post'] = Blockly.Python['http_make_post'];
+
+Blockly.Blocks['xrequests_post_json'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Make xrequests POST Request URL')
+      .appendField(new Blockly.FieldVariable('response'), 'NAME');
+    this.appendValueInput('URL').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('DATA').setAlign(Blockly.ALIGN_RIGHT).appendField('data');
+    this.appendValueInput('JSON').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('json');
+    this.appendValueInput('HEADERS').setCheck('Object').setAlign(Blockly.ALIGN_RIGHT).appendField('headers');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#4caf50');
+  }
+};
+
+Blockly.Python['xrequests_post_json'] = Blockly.Python['http_make_post_json'];
+
+<!toolbox!>
+
+<category name="HTTP Client" colour="#5c6bc0">
+  <block type="http_make_get_simple">
+    <value name="URL"><shadow type="text"><field name="TEXT">https://example.com</field></shadow></value>
+  </block>
+  <block type="http_make_get">
+    <value name="URL"><shadow type="text"><field name="TEXT">https://example.com</field></shadow></value>
+  </block>
+  <block type="http_status"></block>
+  <block type="http_text"></block>
+  <block type="http_encoding"></block>
+  <block type="http_json"></block>
+  <block type="http_json_value">
+    <value name="ITEM"><shadow type="text"><field name="TEXT">key</field></shadow></value>
+  </block>
+  <block type="http_make_post">
+    <value name="URL"><shadow type="text"><field name="TEXT">https://example.com</field></shadow></value>
+    <value name="DATA"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+  <block type="http_make_post_json">
+    <value name="URL"><shadow type="text"><field name="TEXT">https://example.com</field></shadow></value>
+    <value name="DATA"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+  <block type="xrequests_get">
+    <value name="URL"><shadow type="text"><field name="TEXT">https://example.com</field></shadow></value>
+  </block>
+  <block type="xrequests_post">
+    <value name="URL"><shadow type="text"><field name="TEXT">https://example.com</field></shadow></value>
+    <value name="DATA"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+  <block type="xrequests_post_json">
+    <value name="URL"><shadow type="text"><field name="TEXT">https://example.com</field></shadow></value>
+    <value name="DATA"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+</category>

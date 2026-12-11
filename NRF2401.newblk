@@ -1,0 +1,328 @@
+// NRF24L01+ add-on for ESP IDE
+
+/*
+{
+  "id": "NRF2401",
+  "name": "NRF24L01+",
+  "description": "2.4 GHz NRF24L01+ transmitter and receiver blocks.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["NRF24L01+", "NRF24", "2.4 GHz", "Radio", "Wireless", "Communication"],
+  "screenshots": [],
+  "changelog": "v1.0.0 - Initial NRF24L01+ transmitter and receiver block set."
+}
+*/
+
+function addNrf24Lib() {
+  if (!Blockly.Python.definitions_['nrf24_lib']) {
+    Blockly.Python.definitions_['nrf24_lib'] = `
+from machine import Pin, SPI
+import time
+
+_nrf = None
+_nrf_received = ""
+_nrf_has_packet = False
+_nrf_rssi = 0
+
+def _nrf_cmd(command, data=b""):
+    if _nrf is None:
+        return b""
+    _nrf["cs"].value(0)
+    response = _nrf["spi"].read(1, command) if not data else b""
+    if data:
+        _nrf["spi"].write(bytes([command]) + bytes(data))
+        response = b""
+    _nrf["cs"].value(1)
+    return response
+
+def _nrf_read_register(register, size=1):
+    if _nrf is None:
+        return bytes(size)
+    _nrf["cs"].value(0)
+    _nrf["spi"].write(bytes([register & 0x1F]))
+    result = _nrf["spi"].read(size, 0)
+    _nrf["cs"].value(1)
+    return result
+
+def _nrf_write_register(register, value):
+    if _nrf is None:
+        return
+    if not isinstance(value, (bytes, bytearray)):
+        value = bytes([value & 0xFF])
+    _nrf["cs"].value(0)
+    _nrf["spi"].write(bytes([0x20 | (register & 0x1F)]) + bytes(value))
+    _nrf["cs"].value(1)
+
+def _nrf_flush(command):
+    if _nrf is None:
+        return
+    _nrf["cs"].value(0)
+    _nrf["spi"].write(bytes([command]))
+    _nrf["cs"].value(1)
+
+def _nrf_address(value):
+    if isinstance(value, (bytes, bytearray)):
+        result = bytearray(value[:5])
+    else:
+        result = bytearray(str(value).encode("utf-8")[:5])
+    while len(result) < 5:
+        result.append(0)
+    return bytes(result)
+
+def _nrf_init(spi_id, sck, mosi, miso, cs, ce, channel=76, address="node1", size=32):
+    global _nrf
+    spi = SPI(spi_id, baudrate=1000000, polarity=0, phase=0,
+              sck=Pin(sck), mosi=Pin(mosi), miso=Pin(miso))
+    cs_pin = Pin(cs, Pin.OUT)
+    ce_pin = Pin(ce, Pin.OUT)
+    cs_pin.value(1)
+    ce_pin.value(0)
+    _nrf = {"spi": spi, "cs": cs_pin, "ce": ce_pin, "size": max(1, min(32, int(size)))}
+
+    time.sleep_ms(100)
+    _nrf_write_register(0x00, 0x0C)
+    _nrf_write_register(0x01, 0x01)
+    _nrf_write_register(0x02, 0x01)
+    _nrf_write_register(0x03, 0x03)
+    _nrf_write_register(0x05, max(0, min(125, int(channel))))
+    _nrf_write_register(0x06, 0x07)
+    _nrf_write_register(0x11, _nrf["size"])
+    addr = _nrf_address(address)
+    _nrf_write_register(0x0A, addr)
+    _nrf_write_register(0x10, addr)
+    _nrf_write_register(0x1C, 0)
+    _nrf_write_register(0x1D, 0)
+    _nrf_write_register(0x07, 0x70)
+    _nrf_flush(0xE1)
+    _nrf_flush(0xE2)
+    _nrf_write_register(0x00, 0x0E)
+    time.sleep_ms(5)
+    ce_pin.value(1)
+
+def _nrf_transmit_init(spi_id, sck, mosi, miso, cs, ce, channel=76, address="node1", size=32):
+    _nrf_init(spi_id, sck, mosi, miso, cs, ce, channel, address, size)
+    _nrf_write_register(0x00, 0x0E)
+    if _nrf is not None:
+        _nrf["ce"].value(0)
+
+def _nrf_receive_init(spi_id, sck, mosi, miso, cs, ce, channel=76, address="node1", size=32):
+    _nrf_init(spi_id, sck, mosi, miso, cs, ce, channel, address, size)
+    _nrf_write_register(0x00, 0x3F)
+    if _nrf is not None:
+        _nrf["ce"].value(1)
+
+def _nrf_send(message):
+    global _nrf_has_packet
+    if _nrf is None:
+        return
+    payload = str(message).encode("utf-8")
+    payload = payload[:_nrf["size"]]
+    if len(payload) < _nrf["size"]:
+        payload += b"\x00" * (_nrf["size"] - len(payload))
+    _nrf_write_register(0x07, 0x70)
+    _nrf["cs"].value(0)
+    _nrf["spi"].write(bytes([0xA0]) + payload)
+    _nrf["cs"].value(1)
+    _nrf["ce"].value(1)
+    time.sleep_us(15)
+    _nrf["ce"].value(0)
+    deadline = time.ticks_add(time.ticks_ms(), 200)
+    while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+        status = _nrf_read_register(0x07)[0]
+        if status & 0x20:
+            _nrf_write_register(0x07, 0x20)
+            return
+        if status & 0x10:
+            _nrf_write_register(0x07, 0x10)
+            _nrf_write_register(0x00, 0x0E)
+            return
+
+def _nrf_receive(timeout_ms=100):
+    global _nrf_received, _nrf_has_packet
+    _nrf_has_packet = False
+    if _nrf is None:
+        _nrf_received = ""
+        return
+    deadline = time.ticks_add(time.ticks_ms(), max(0, int(timeout_ms)))
+    while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+        status = _nrf_read_register(0x07)[0]
+        if status & 0x40:
+            _nrf["cs"].value(0)
+            _nrf["spi"].write(bytes([0x61]))
+            payload = _nrf["spi"].read(_nrf["size"], 0)
+            _nrf["cs"].value(1)
+            payload = payload.rstrip(b"\x00")
+            try:
+                _nrf_received = payload.decode("utf-8")
+            except Exception:
+                _nrf_received = payload.decode("utf-8", "replace")
+            _nrf_has_packet = True
+            _nrf_write_register(0x07, 0x40)
+            return
+        time.sleep_ms(2)
+    _nrf_received = ""
+
+def _nrf_has_packet_received():
+    return _nrf_has_packet
+`;
+  }
+}
+
+Blockly.Python['nrf24_init_transmitter'] = function(block) {
+  addNrf24Lib();
+  var spi = Blockly.Python.valueToCode(block, 'SPI', Blockly.Python.ORDER_ATOMIC) || '1';
+  var sck = Blockly.Python.valueToCode(block, 'SCK', Blockly.Python.ORDER_ATOMIC) || '18';
+  var mosi = Blockly.Python.valueToCode(block, 'MOSI', Blockly.Python.ORDER_ATOMIC) || '23';
+  var miso = Blockly.Python.valueToCode(block, 'MISO', Blockly.Python.ORDER_ATOMIC) || '19';
+  var cs = Blockly.Python.valueToCode(block, 'CS', Blockly.Python.ORDER_ATOMIC) || '5';
+  var ce = Blockly.Python.valueToCode(block, 'CE', Blockly.Python.ORDER_ATOMIC) || '4';
+  var channel = Blockly.Python.valueToCode(block, 'CHANNEL', Blockly.Python.ORDER_ATOMIC) || '76';
+  var address = Blockly.Python.valueToCode(block, 'ADDRESS', Blockly.Python.ORDER_ATOMIC) || "'node1'";
+  var size = Blockly.Python.valueToCode(block, 'SIZE', Blockly.Python.ORDER_ATOMIC) || '32';
+  return '_nrf_transmit_init(' + spi + ', ' + sck + ', ' + mosi + ', ' + miso + ', ' + cs + ', ' + ce + ', ' +
+    channel + ', ' + address + ', ' + size + ')\n';
+};
+
+Blockly.Python['nrf24_init_receiver'] = function(block) {
+  addNrf24Lib();
+  var spi = Blockly.Python.valueToCode(block, 'SPI', Blockly.Python.ORDER_ATOMIC) || '1';
+  var sck = Blockly.Python.valueToCode(block, 'SCK', Blockly.Python.ORDER_ATOMIC) || '18';
+  var mosi = Blockly.Python.valueToCode(block, 'MOSI', Blockly.Python.ORDER_ATOMIC) || '23';
+  var miso = Blockly.Python.valueToCode(block, 'MISO', Blockly.Python.ORDER_ATOMIC) || '19';
+  var cs = Blockly.Python.valueToCode(block, 'CS', Blockly.Python.ORDER_ATOMIC) || '5';
+  var ce = Blockly.Python.valueToCode(block, 'CE', Blockly.Python.ORDER_ATOMIC) || '4';
+  var channel = Blockly.Python.valueToCode(block, 'CHANNEL', Blockly.Python.ORDER_ATOMIC) || '76';
+  var address = Blockly.Python.valueToCode(block, 'ADDRESS', Blockly.Python.ORDER_ATOMIC) || "'node1'";
+  var size = Blockly.Python.valueToCode(block, 'SIZE', Blockly.Python.ORDER_ATOMIC) || '32';
+  return '_nrf_receive_init(' + spi + ', ' + sck + ', ' + mosi + ', ' + miso + ', ' + cs + ', ' + ce + ', ' +
+    channel + ', ' + address + ', ' + size + ')\n';
+};
+
+Blockly.Python['nrf24_send'] = function(block) {
+  addNrf24Lib();
+  var message = Blockly.Python.valueToCode(block, 'MESSAGE', Blockly.Python.ORDER_ATOMIC) || "''";
+  return '_nrf_send(' + message + ')\n';
+};
+
+Blockly.Python['nrf24_receive'] = function(block) {
+  addNrf24Lib();
+  var timeout = Blockly.Python.valueToCode(block, 'TIMEOUT', Blockly.Python.ORDER_ATOMIC) || '100';
+  return '_nrf_receive(' + timeout + ')\n';
+};
+
+Blockly.Python['nrf24_has_packet'] = function(block) {
+  addNrf24Lib();
+  return ['_nrf_has_packet_received()', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['nrf24_received'] = function(block) {
+  addNrf24Lib();
+  return ['_nrf_received', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Blocks['nrf24_init_transmitter'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Initialize NRF24L01+ transmitter');
+    this.appendValueInput('SPI').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('SPI ID');
+    this.appendValueInput('SCK').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('SCK pin');
+    this.appendValueInput('MOSI').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('MOSI pin');
+    this.appendValueInput('MISO').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('MISO pin');
+    this.appendValueInput('CS').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('CS pin');
+    this.appendValueInput('CE').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('CE pin');
+    this.appendValueInput('CHANNEL').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Channel');
+    this.appendValueInput('ADDRESS').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Address');
+    this.appendValueInput('SIZE').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Payload size');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65a5a');
+  }
+};
+
+Blockly.Blocks['nrf24_init_receiver'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Initialize NRF24L01+ receiver');
+    this.appendValueInput('SPI').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('SPI ID');
+    this.appendValueInput('SCK').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('SCK pin');
+    this.appendValueInput('MOSI').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('MOSI pin');
+    this.appendValueInput('MISO').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('MISO pin');
+    this.appendValueInput('CS').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('CS pin');
+    this.appendValueInput('CE').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('CE pin');
+    this.appendValueInput('CHANNEL').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Channel');
+    this.appendValueInput('ADDRESS').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Address');
+    this.appendValueInput('SIZE').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Payload size');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65a5a');
+  }
+};
+
+Blockly.Blocks['nrf24_send'] = {
+  init: function() {
+    this.appendDummyInput().appendField('NRF24L01+ send message');
+    this.appendValueInput('MESSAGE').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65a5a');
+  }
+};
+
+Blockly.Blocks['nrf24_receive'] = {
+  init: function() {
+    this.appendDummyInput().appendField('NRF24L01+ wait for message');
+    this.appendValueInput('TIMEOUT').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Timeout ms');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65a5a');
+  }
+};
+
+Blockly.Blocks['nrf24_has_packet'] = {
+  init: function() {
+    this.appendDummyInput().appendField('NRF24L01+ packet received');
+    this.setOutput(true, 'Boolean');
+    this.setColour('#e58a8a');
+  }
+};
+
+Blockly.Blocks['nrf24_received'] = {
+  init: function() {
+    this.appendDummyInput().appendField('NRF24L01+ received message');
+    this.setOutput(true, 'String');
+    this.setColour('#e58a8a');
+  }
+};
+
+<!toolbox!>
+
+<category name="NRF24L01+" colour="#d65a5a">
+  <block type="nrf24_init_transmitter">
+    <value name="SPI"><shadow type="math_number"><field name="NUM">1</field></shadow></value>
+    <value name="SCK"><shadow type="math_number"><field name="NUM">18</field></shadow></value>
+    <value name="MOSI"><shadow type="math_number"><field name="NUM">23</field></shadow></value>
+    <value name="MISO"><shadow type="math_number"><field name="NUM">19</field></shadow></value>
+    <value name="CS"><shadow type="math_number"><field name="NUM">5</field></shadow></value>
+    <value name="CE"><shadow type="math_number"><field name="NUM">4</field></shadow></value>
+    <value name="CHANNEL"><shadow type="math_number"><field name="NUM">76</field></shadow></value>
+    <value name="ADDRESS"><shadow type="text"><field name="TEXT">node1</field></shadow></value>
+    <value name="SIZE"><shadow type="math_number"><field name="NUM">32</field></shadow></value>
+  </block>
+  <block type="nrf24_init_receiver">
+    <value name="SPI"><shadow type="math_number"><field name="NUM">1</field></shadow></value>
+    <value name="SCK"><shadow type="math_number"><field name="NUM">18</field></shadow></value>
+    <value name="MOSI"><shadow type="math_number"><field name="NUM">23</field></shadow></value>
+    <value name="MISO"><shadow type="math_number"><field name="NUM">19</field></shadow></value>
+    <value name="CS"><shadow type="math_number"><field name="NUM">5</field></shadow></value>
+    <value name="CE"><shadow type="math_number"><field name="NUM">4</field></shadow></value>
+    <value name="CHANNEL"><shadow type="math_number"><field name="NUM">76</field></shadow></value>
+    <value name="ADDRESS"><shadow type="text"><field name="TEXT">node1</field></shadow></value>
+    <value name="SIZE"><shadow type="math_number"><field name="NUM">32</field></shadow></value>
+  </block>
+  <block type="nrf24_send">
+    <value name="MESSAGE"><shadow type="text"><field name="TEXT">Hello NRF24</field></shadow></value>
+  </block>
+  <block type="nrf24_receive">
+    <value name="TIMEOUT"><shadow type="math_number"><field name="NUM">100</field></shadow></value>
+  </block>
+  <block type="nrf24_has_packet"></block>
+  <block type="nrf24_received"></block>
+</category>

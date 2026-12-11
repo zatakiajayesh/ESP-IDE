@@ -1,0 +1,197 @@
+// Email add-on for ESP IDE
+
+/*
+{
+  "id": "Email",
+  "name": "Email",
+  "description": "Send email messages, with or without file attachments, through an SMTP server.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["Email", "SMTP", "Mail", "Attachment", "Network"],
+  "screenshots": ["Email.png"],
+  "changelog": "v1.0.0 - Initial email block set."
+}
+*/
+
+function addEmailLib() {
+  if (!Blockly.Python.definitions_['email_lib']) {
+    Blockly.Python.definitions_['email_lib'] = `
+try:
+    from umail import SMTP
+except ImportError:
+    SMTP = None
+
+try:
+import smtplib
+except ImportError:
+ smtplib = None
+
+try:
+    from email.message import EmailMessage
+except ImportError:
+    EmailMessage = None
+`;
+  }
+}
+
+Blockly.Python['email_send'] = function(block) {
+  addEmailLib();
+  var sender = Blockly.Python.valueToCode(block, 'SENDER', Blockly.Python.ORDER_ATOMIC) || "''";
+  var password = Blockly.Python.valueToCode(block, 'PASSWORD', Blockly.Python.ORDER_ATOMIC) || "''";
+  var receiver = Blockly.Python.valueToCode(block, 'RECEIVER', Blockly.Python.ORDER_ATOMIC) || "''";
+  var subject = Blockly.Python.valueToCode(block, 'SUBJECT', Blockly.Python.ORDER_ATOMIC) || "''";
+  var body = Blockly.Python.valueToCode(block, 'BODY', Blockly.Python.ORDER_ATOMIC) || "''";
+  var server = Blockly.Python.valueToCode(block, 'SERVER', Blockly.Python.ORDER_ATOMIC) || "'smtp.gmail.com'";
+  var port = Blockly.Python.valueToCode(block, 'PORT', Blockly.Python.ORDER_ATOMIC) || '587';
+
+  var code = '';
+  code += 'if SMTP is not None:\n';
+  code += '    _email_smtp = SMTP(' + server + ', ' + port + ', username=' + sender + ', password=' + password + ')\n';
+  code += '    _email_smtp.to(' + receiver + ')\n';
+  code += '    _email_smtp.send(' + subject + ', ' + body + ')\n';
+  code += '    _email_smtp.quit()\n';
+  code += 'elif smtplib is not None and EmailMessage is not None:\n';
+  code += '    _email_message = EmailMessage()\n';
+  code += '    _email_message[\"From\"] = ' + sender + '\n';
+  code += '    _email_message[\"To\"] = ' + receiver + '\n';
+  code += '    _email_message[\"Subject\"] = ' + subject + '\n';
+  code += '    _email_message.set_content(' + body + ')\n';
+  code += '    with smtplib.SMTP(' + server + ', ' + port + ') as _email_server:\n';
+  code += '        _email_server.starttls()\n';
+  code += '        _email_server.login(' + sender + ', ' + password + ')\n';
+  code += '        _email_server.send_message(_email_message)\n';
+  return code;
+};
+
+Blockly.Python['email_send_attachment'] = function(block) {
+  addEmailLib();
+  var sender = Blockly.Python.valueToCode(block, 'SENDER', Blockly.Python.ORDER_ATOMIC) || "''";
+  var password = Blockly.Python.valueToCode(block, 'PASSWORD', Blockly.Python.ORDER_ATOMIC) || "''";
+  var receiver = Blockly.Python.valueToCode(block, 'RECEIVER', Blockly.Python.ORDER_ATOMIC) || "''";
+  var subject = Blockly.Python.valueToCode(block, 'SUBJECT', Blockly.Python.ORDER_ATOMIC) || "''";
+  var body = Blockly.Python.valueToCode(block, 'BODY', Blockly.Python.ORDER_ATOMIC) || "''";
+  var server = Blockly.Python.valueToCode(block, 'SERVER', Blockly.Python.ORDER_ATOMIC) || "'smtp.gmail.com'";
+  var port = Blockly.Python.valueToCode(block, 'PORT', Blockly.Python.ORDER_ATOMIC) || '587';
+  var file = Blockly.Python.valueToCode(block, 'FILE', Blockly.Python.ORDER_ATOMIC) || "''";
+
+  var code = '';
+  code += 'if smtplib is not None and EmailMessage is not None:\n';
+  code += '    _email_message = EmailMessage()\n';
+  code += '    _email_message[\"From\"] = ' + sender + '\n';
+  code += '    _email_message[\"To\"] = ' + receiver + '\n';
+  code += '    _email_message[\"Subject\"] = ' + subject + '\n';
+  code += '    _email_message.set_content(' + body + ')\n';
+  code += '    with open(' + file + ', "rb") as _email_file:\n';
+  code += '        _email_message.add_attachment(_email_file.read(), maintype="application", subtype="octet-stream", filename=' + file + ')\n';
+  code += '    with smtplib.SMTP(' + server + ', ' + port + ') as _email_server:\n';
+  code += '        _email_server.starttls()\n';
+  code += '        _email_server.login(' + sender + ', ' + password + ')\n';
+  code += '        _email_server.send_message(_email_message)\n';
+  return code;
+};
+
+Blockly.Blocks['email_send'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Send mail');
+    this.appendValueInput('SENDER')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Email sender');
+    this.appendValueInput('PASSWORD')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Sender password');
+    this.appendValueInput('RECEIVER')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Email receiver');
+    this.appendValueInput('SUBJECT')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Subject');
+    this.appendValueInput('BODY')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Body');
+    this.appendValueInput('SERVER')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('SMTP Server');
+    this.appendValueInput('PORT')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('SMTP port');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+    this.setTooltip('Send an email through an SMTP server.');
+  }
+};
+
+Blockly.Blocks['email_send_attachment'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Send email with attachment');
+    this.appendValueInput('SENDER')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Email sender');
+    this.appendValueInput('PASSWORD')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Sender password');
+    this.appendValueInput('RECEIVER')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Email receiver');
+    this.appendValueInput('SUBJECT')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Subject');
+    this.appendValueInput('BODY')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Body');
+    this.appendValueInput('SERVER')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('SMTP Server');
+    this.appendValueInput('PORT')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('SMTP port');
+    this.appendValueInput('FILE')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('File (Text, Image...)');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#5c6bc0');
+    this.setTooltip('Send an email with a file attachment through an SMTP server.');
+  }
+};
+
+<!toolbox!>
+
+<category name="Email" colour="#5c6bc0">
+  <block type="email_send">
+    <value name="SENDER"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="PASSWORD"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="RECEIVER"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="SUBJECT"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="BODY"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="SERVER"><shadow type="text"><field name="TEXT">smtp.gmail.com</field></shadow></value>
+    <value name="PORT"><shadow type="math_number"><field name="NUM">587</field></shadow></value>
+  </block>
+  <block type="email_send_attachment">
+    <value name="SENDER"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="PASSWORD"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="RECEIVER"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="SUBJECT"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="BODY"><shadow type="text"><field name="TEXT"></field></shadow></value>
+    <value name="SERVER"><shadow type="text"><field name="TEXT">smtp.gmail.com</field></shadow></value>
+    <value name="PORT"><shadow type="math_number"><field name="NUM">587</field></shadow></value>
+    <value name="FILE"><shadow type="text"><field name="TEXT">file.txt</field></shadow></value>
+  </block>
+</category>

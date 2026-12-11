@@ -1,0 +1,285 @@
+// IR add-on for ESP IDE
+
+/*
+{
+  "id": "IR",
+  "name": "IR",
+  "description": "IR remote receiver blocks for receiving NEC-style datagrams and OSOYOO remote buttons.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["IR", "Infrared", "Remote", "OSOYOO", "Communication"],
+  "screenshots": ["IR.png"],
+  "changelog": "v1.0.0 - Initial IR receiver block set."
+}
+*/
+
+function addIrLib() {
+  if (!Blockly.Python.definitions_['ir_lib']) {
+    Blockly.Python.definitions_['ir_lib'] = `
+try:
+    from machine import Pin
+except ImportError:
+    Pin = None
+
+import time
+
+_ir_pin = None
+_ir_protocol = "OSOYOO"
+_ir_last_us = 0
+_ir_pulses = []
+_ir_datagram = 0
+_ir_button_code = 0
+_ir_received = False
+_ir_button_names = {
+    69: "CH-", 70: "CH", 71: "CH+", 68: "|<<", 64: ">>|", 67: ">||",
+    7: "-", 21: "+", 9: "EQ", 22: "0", 25: "100+", 13: "200+",
+    12: "1", 24: "2", 94: "3", 8: "4", 28: "5", 90: "6",
+    66: "7", 82: "8", 74: "9"
+}
+_ir_button_handlers = {}
+_ir_datagram_handlers = []
+
+def _ir_edge(pin):
+    global _ir_last_us
+    now = time.ticks_us()
+    duration = time.ticks_diff(now, _ir_last_us) if _ir_last_us else 0
+    if _ir_last_us:
+        if duration > 30000:
+            _ir_decode_pulses()
+            _ir_pulses = []
+        elif 20 < duration < 30000:
+            _ir_pulses.append((pin.value(), duration))
+    _ir_last_us = now
+
+def _ir_decode_pulses():
+    global _ir_datagram, _ir_button_code, _ir_received
+    if len(_ir_pulses) < 16:
+        return
+
+    value = 0
+    count = 0
+    i = 0
+    while i + 1 < len(_ir_pulses):
+        first_state, first_duration = _ir_pulses[i]
+        second_state, second_duration = _ir_pulses[i + 1]
+        if first_duration < 350:
+            i += 1
+            continue
+        if first_duration > 300 and first_duration < 900 and 300 < second_duration < 900:
+            bit = 1 if first_state == 1 else 0
+            value = (value << 1) | bit
+            count += 1
+            if count == 32:
+                break
+        i += 2
+
+    if count < 16:
+        return
+
+    _ir_datagram = value
+    _ir_button_code = value & 0xff
+    _ir_received = True
+    _ir_dispatch()
+
+def _ir_dispatch():
+    for handler in _ir_datagram_handlers:
+        handler()
+    handler = _ir_button_handlers.get(_ir_button_code)
+    if handler is not None:
+        handler()
+
+def _ir_connect(pin, protocol="OSOYOO"):
+    global _ir_pin, _ir_protocol
+    _ir_protocol = str(protocol)
+    if Pin is not None:
+        _ir_pin = Pin(pin, Pin.IN)
+        _ir_pin.irq(trigger=Pin.IRQ_RISING | Pin.IRQ_FALLING, handler=_ir_edge)
+`;
+  }
+}
+
+var irButtonCodes = {
+  'CH-': 69,
+  'CH': 70,
+  'CH+': 71,
+  '|<<': 68,
+  '>>|': 64,
+  '>||': 67,
+  '-': 7,
+  '+': 21,
+  'EQ': 9,
+  '0': 22,
+  '100+': 25,
+  '200+': 13,
+  '1': 12,
+  '2': 24,
+  '3': 94,
+  '4': 8,
+  '5': 28,
+  '6': 90,
+  '7': 66,
+  '8': 82,
+  '9': 74
+};
+
+Blockly.Python['ir_connect_receiver'] = function(block) {
+  addIrLib();
+  var pin = block.getFieldValue('PIN') || 'P0';
+  var protocol = block.getFieldValue('PROTOCOL') || 'OSOYOO';
+  var pinNumber = parseInt(pin.replace(/[^0-9]/g, ''), 10);
+  if (isNaN(pinNumber)) pinNumber = 0;
+  return '_ir_connect(' + pinNumber + ', ' + Blockly.Python.quote_(protocol) + ')\n';
+};
+
+Blockly.Python['ir_on_button'] = function(block) {
+  addIrLib();
+  var button = block.getFieldValue('BUTTON') || 'CH-';
+  var action = block.getFieldValue('ACTION') || 'pressed';
+  var code = irButtonCodes[button] || 0;
+  var branch = Blockly.Python.statementToCode(block, 'DO') || '    pass\n';
+  var functionName = '_ir_button_' + block.id.replace(/[^a-zA-Z0-9_]/g, '_');
+  var result = 'def ' + functionName + '():\n';
+  result += branch;
+  result += '_ir_button_handlers[' + code + '] = ' + functionName + '\n';
+  return result;
+};
+
+Blockly.Python['ir_button'] = function(block) {
+  addIrLib();
+  var names = [];
+  Object.keys(irButtonCodes).forEach(function(name) {
+    names.push('_ir_button_names[' + irButtonCodes[name] + '] = ' + Blockly.Python.quote_(name));
+  });
+  return ['_ir_button_names.get(_ir_button_code, "")', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['ir_button_code'] = function(block) {
+  addIrLib();
+  var button = block.getFieldValue('BUTTON') || 'CH-';
+  var code = irButtonCodes[button] || 0;
+  return ['(_ir_button_code == ' + code + ')', Blockly.Python.ORDER_RELATIONAL];
+};
+
+Blockly.Python['ir_data_received'] = function(block) {
+  addIrLib();
+  return ['_ir_received', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['ir_on_datagram'] = function(block) {
+  addIrLib();
+  var branch = Blockly.Python.statementToCode(block, 'DO') || '    pass\n';
+  var functionName = '_ir_datagram_' + block.id.replace(/[^a-zA-Z0-9_]/g, '_');
+  var result = 'def ' + functionName + '():\n';
+  result += branch;
+  result += '_ir_datagram_handlers.append(' + functionName + ')\n';
+  return result;
+};
+
+Blockly.Python['ir_datagram'] = function(block) {
+  addIrLib();
+  return ['_ir_datagram', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Blocks['ir_connect_receiver'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('connect IR receiver at pin')
+      .appendField(new Blockly.FieldDropdown([
+        ['P0', 'P0'], ['P1', 'P1'], ['P2', 'P2'], ['P3', 'P3'],
+        ['P4', 'P4'], ['P5', 'P5'], ['P6', 'P6'], ['P7', 'P7'],
+        ['P8', 'P8'], ['P9', 'P9'], ['P10', 'P10'], ['P11', 'P11']
+      ]), 'PIN')
+      .appendField('and decode')
+      .appendField(new Blockly.FieldDropdown([
+        ['OSOYOO', 'OSOYOO'], ['NEC', 'NEC'], ['SONY', 'SONY'], ['RAW', 'RAW']
+      ]), 'PROTOCOL');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#23b263');
+  }
+};
+
+Blockly.Blocks['ir_on_button'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('on IR button')
+      .appendField(new Blockly.FieldDropdown([
+        ['CH-', 'CH-'], ['CH', 'CH'], ['CH+', 'CH+'],
+        ['|<<', '|<<'], ['>>|', '>>|'], ['>||', '>||'],
+        ['-', '-'], ['+', '+'], ['EQ', 'EQ'],
+        ['0', '0'], ['100+', '100+'], ['200+', '200+'],
+        ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'],
+        ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8'], ['9', '9']
+      ]), 'BUTTON')
+      .appendField(new Blockly.FieldDropdown([
+        ['pressed', 'pressed'], ['released', 'released']
+      ]), 'ACTION');
+    this.appendStatementInput('DO').appendField('do');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#23b263');
+  }
+};
+
+Blockly.Blocks['ir_data_received'] = {
+  init: function() {
+    this.appendDummyInput().appendField('IR data was received');
+    this.setOutput(true, 'Boolean');
+    this.setColour('#23b263');
+  }
+};
+
+Blockly.Blocks['ir_button'] = {
+  init: function() {
+    this.appendDummyInput().appendField('IR button');
+    this.setOutput(true, 'String');
+    this.setColour('#23b263');
+  }
+};
+
+Blockly.Blocks['ir_button_code'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('IR button code')
+      .appendField(new Blockly.FieldDropdown([
+        ['CH-', 'CH-'], ['CH', 'CH'], ['CH+', 'CH+'],
+        ['|<<', '|<<'], ['>>|', '>>|'], ['>||', '>||'],
+        ['-', '-'], ['+', '+'], ['EQ', 'EQ'],
+        ['0', '0'], ['100+', '100+'], ['200+', '200+'],
+        ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'],
+        ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8'], ['9', '9']
+      ]), 'BUTTON');
+    this.setOutput(true, 'Boolean');
+    this.setColour('#23b263');
+  }
+};
+
+Blockly.Blocks['ir_on_datagram'] = {
+  init: function() {
+    this.appendDummyInput().appendField('on IR datagram received');
+    this.appendStatementInput('DO').appendField('do');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#23b263');
+  }
+};
+
+Blockly.Blocks['ir_datagram'] = {
+  init: function() {
+    this.appendDummyInput().appendField('IR datagram');
+    this.setOutput(true, 'Number');
+    this.setColour('#23b263');
+  }
+};
+
+<!toolbox!>
+
+<category name="IR" colour="#23b263">
+  <block type="ir_on_button"></block>
+  <block type="ir_connect_receiver"></block>
+  <block type="ir_data_received"></block>
+  <block type="ir_button"></block>
+  <block type="ir_button_code"></block>
+  <block type="ir_on_datagram"></block>
+  <block type="ir_datagram"></block>
+</category>

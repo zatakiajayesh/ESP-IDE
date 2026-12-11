@@ -1,0 +1,268 @@
+// LoRa add-on for ESP IDE
+
+/*
+{
+  "id": "LoRa",
+  "name": "LoRa",
+  "description": "Long-range LoRa radio blocks for initializing, transmitting, and receiving packets.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["LoRa", "Radio", "Wireless", "Long Range", "Communication"],
+  "screenshots": [],
+  "changelog": "v1.0.0 - Initial LoRa block set."
+}
+*/
+
+function addLoRaLib() {
+  if (!Blockly.Python.definitions_['lora_lib']) {
+    Blockly.Python.definitions_['lora_lib'] = `
+from machine import Pin, SPI
+import time
+
+_lora = None
+_lora_received = ""
+_lora_rssi = 0
+_lora_snr = 0
+_lora_has_packet = False
+
+def _lora_spi_write(addr, value):
+    if _lora is None:
+        return
+    _lora["cs"].value(0)
+    _lora["spi"].write(bytes((addr | 0x80, value)))
+    _lora["cs"].value(1)
+
+def _lora_spi_read(addr):
+    if _lora is None:
+        return 0
+    _lora["cs"].value(0)
+    _lora["spi"].write(bytes((addr & 0x7F,)))
+    data = _lora["spi"].read(1, 0x00)
+    _lora["cs"].value(1)
+    return data[0] if data else 0
+
+def _lora_init(spi_id, sck, mosi, miso, cs, rst, frequency=868.0, spreading=7, sync_word=0x12):
+    global _lora
+    spi = SPI(spi_id, baudrate=10000000, polarity=0, phase=0,
+              sck=Pin(sck), mosi=Pin(mosi), miso=Pin(miso))
+    cs_pin = Pin(cs, Pin.OUT)
+    rst_pin = Pin(rst, Pin.OUT)
+    cs_pin.value(1)
+    rst_pin.value(0)
+    time.sleep_ms(10)
+    rst_pin.value(1)
+    time.sleep_ms(10)
+    _lora = {"spi": spi, "cs": cs_pin, "rst": rst_pin}
+
+    _lora_spi_write(0x01, 0x80)
+    time.sleep_ms(10)
+    _lora_spi_write(0x01, 0x81)
+    frf = int(frequency * 1000000.0 / 61.03515625)
+    _lora_spi_write(0x06, (frf >> 16) & 0xFF)
+    _lora_spi_write(0x07, (frf >> 8) & 0xFF)
+    _lora_spi_write(0x08, frf & 0xFF)
+    _lora_spi_write(0x09, 0xFF)
+    _lora_spi_write(0x0C, 0x23)
+    _lora_spi_write(0x1D, 0x72)
+    _lora_spi_write(0x1E, ((spreading & 0x0F) << 4) | 0x04)
+    _lora_spi_write(0x26, 0x04)
+    _lora_spi_write(0x39, sync_word)
+    _lora_spi_write(0x40, 0x00)
+    _lora_spi_write(0x0D, 0)
+    _lora_spi_write(0x01, 0x85)
+
+def _lora_send(message):
+    if _lora is None:
+        return
+    payload = str(message).encode("utf-8")
+    _lora_spi_write(0x01, 0x81)
+    _lora_spi_write(0x0D, 0)
+    _lora_spi_write(0x22, len(payload))
+    _lora["cs"].value(0)
+    _lora["spi"].write(bytes((0x80,)))
+    _lora["spi"].write(payload)
+    _lora["cs"].value(1)
+    _lora_spi_write(0x01, 0x83)
+    while (_lora_spi_read(0x12) & 0x08) == 0:
+        time.sleep_ms(1)
+    _lora_spi_write(0x12, 0x08)
+    _lora_spi_write(0x01, 0x85)
+
+def _lora_receive(timeout_ms=1000):
+    global _lora_received, _lora_rssi, _lora_snr, _lora_has_packet
+    _lora_has_packet = False
+    if _lora is None:
+        _lora_received = ""
+        return
+    _lora_spi_write(0x01, 0x81)
+    _lora_spi_write(0x0D, 0)
+    _lora_spi_write(0x40, 0x00)
+    _lora_spi_write(0x01, 0x85)
+    deadline = time.ticks_add(time.ticks_ms(), timeout_ms)
+    while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+        irq = _lora_spi_read(0x12)
+        if irq & 0x40:
+            length = _lora_spi_read(0x13)
+            fifo_rx = _lora_spi_read(0x10)
+            _lora_spi_write(0x0D, fifo_rx)
+            packet = bytearray(length)
+            for i in range(length):
+                packet[i] = _lora_spi_read(0x00)
+            try:
+                _lora_received = packet.decode("utf-8")
+            except Exception:
+                _lora_received = packet.decode("utf-8", "replace")
+            _lora_rssi = _lora_spi_read(0x1A) - (157 if 868.0 >= 868 else 164)
+            _lora_snr = int((_lora_spi_read(0x19) & 0xFF) / 4)
+            _lora_has_packet = True
+            _lora_spi_write(0x12, 0x40)
+            return
+        time.sleep_ms(5)
+    _lora_received = ""
+`;
+  }
+}
+
+Blockly.Python['lora_init'] = function(block) {
+  addLoRaLib();
+  var spi = Blockly.Python.valueToCode(block, 'SPI', Blockly.Python.ORDER_ATOMIC) || '1';
+  var sck = Blockly.Python.valueToCode(block, 'SCK', Blockly.Python.ORDER_ATOMIC) || '18';
+  var mosi = Blockly.Python.valueToCode(block, 'MOSI', Blockly.Python.ORDER_ATOMIC) || '23';
+  var miso = Blockly.Python.valueToCode(block, 'MISO', Blockly.Python.ORDER_ATOMIC) || '19';
+  var cs = Blockly.Python.valueToCode(block, 'CS', Blockly.Python.ORDER_ATOMIC) || '5';
+  var rst = Blockly.Python.valueToCode(block, 'RST', Blockly.Python.ORDER_ATOMIC) || '14';
+  var frequency = Blockly.Python.valueToCode(block, 'FREQUENCY', Blockly.Python.ORDER_ATOMIC) || '868.0';
+  var spreading = Blockly.Python.valueToCode(block, 'SPREADING', Blockly.Python.ORDER_ATOMIC) || '7';
+  var syncWord = Blockly.Python.valueToCode(block, 'SYNC', Blockly.Python.ORDER_ATOMIC) || '0x12';
+  return '_lora_init(' + spi + ', ' + sck + ', ' + mosi + ', ' + miso + ', ' + cs + ', ' + rst + ', ' +
+    frequency + ', ' + spreading + ', ' + syncWord + ')\n';
+};
+
+Blockly.Python['lora_send'] = function(block) {
+  addLoRaLib();
+  var message = Blockly.Python.valueToCode(block, 'MESSAGE', Blockly.Python.ORDER_ATOMIC) || "''";
+  return '_lora_send(' + message + ')\n';
+};
+
+Blockly.Python['lora_receive'] = function(block) {
+  addLoRaLib();
+  var timeout = Blockly.Python.valueToCode(block, 'TIMEOUT', Blockly.Python.ORDER_ATOMIC) || '1000';
+  return '_lora_receive(' + timeout + ')\n';
+};
+
+Blockly.Python['lora_has_packet'] = function(block) {
+  addLoRaLib();
+  return ['_lora_has_packet', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['lora_received'] = function(block) {
+  addLoRaLib();
+  return ['_lora_received', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['lora_rssi'] = function(block) {
+  addLoRaLib();
+  return ['_lora_rssi', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['lora_snr'] = function(block) {
+  addLoRaLib();
+  return ['_lora_snr', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Blocks['lora_init'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Initialize LoRa radio');
+    this.appendValueInput('SPI').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('SPI ID');
+    this.appendValueInput('SCK').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('SCK pin');
+    this.appendValueInput('MOSI').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('MOSI pin');
+    this.appendValueInput('MISO').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('MISO pin');
+    this.appendValueInput('CS').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('CS pin');
+    this.appendValueInput('RST').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('RST pin');
+    this.appendValueInput('FREQUENCY').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Frequency MHz');
+    this.appendValueInput('SPREADING').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Spreading factor');
+    this.appendValueInput('SYNC').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Sync word');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#7b61a8');
+    this.setTooltip('Initialize an SX127x-class LoRa radio.');
+  }
+};
+
+Blockly.Blocks['lora_send'] = {
+  init: function() {
+    this.appendDummyInput().appendField('LoRa send message');
+    this.appendValueInput('MESSAGE').setCheck('String').setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#7b61a8');
+  }
+};
+
+Blockly.Blocks['lora_receive'] = {
+  init: function() {
+    this.appendDummyInput().appendField('LoRa wait and receive');
+    this.appendValueInput('TIMEOUT').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Timeout ms');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#7b61a8');
+  }
+};
+
+Blockly.Blocks['lora_has_packet'] = {
+  init: function() {
+    this.appendDummyInput().appendField('LoRa packet received');
+    this.setOutput(true, 'Boolean');
+    this.setColour('#9b8ab8');
+  }
+};
+
+Blockly.Blocks['lora_received'] = {
+  init: function() {
+    this.appendDummyInput().appendField('LoRa received message');
+    this.setOutput(true, 'String');
+    this.setColour('#9b8ab8');
+  }
+};
+
+Blockly.Blocks['lora_rssi'] = {
+  init: function() {
+    this.appendDummyInput().appendField('LoRa RSSI');
+    this.setOutput(true, 'Number');
+    this.setColour('#9b8ab8');
+  }
+};
+
+Blockly.Blocks['lora_snr'] = {
+  init: function() {
+    this.appendDummyInput().appendField('LoRa SNR');
+    this.setOutput(true, 'Number');
+    this.setColour('#9b8ab8');
+  }
+};
+
+<!toolbox!>
+
+<category name="LoRa" colour="#7b61a8">
+  <block type="lora_init">
+    <value name="SPI"><shadow type="math_number"><field name="NUM">1</field></shadow></value>
+    <value name="SCK"><shadow type="math_number"><field name="NUM">18</field></shadow></value>
+    <value name="MOSI"><shadow type="math_number"><field name="NUM">23</field></shadow></value>
+    <value name="MISO"><shadow type="math_number"><field name="NUM">19</field></shadow></value>
+    <value name="CS"><shadow type="math_number"><field name="NUM">5</field></shadow></value>
+    <value name="RST"><shadow type="math_number"><field name="NUM">14</field></shadow></value>
+    <value name="FREQUENCY"><shadow type="math_number"><field name="NUM">868</field></shadow></value>
+    <value name="SPREADING"><shadow type="math_number"><field name="NUM">7</field></shadow></value>
+    <value name="SYNC"><shadow type="math_number"><field name="NUM">18</field></shadow></value>
+  </block>
+  <block type="lora_send">
+    <value name="MESSAGE"><shadow type="text"><field name="TEXT">Hello LoRa</field></shadow></value>
+  </block>
+  <block type="lora_receive">
+    <value name="TIMEOUT"><shadow type="math_number"><field name="NUM">1000</field></shadow></value>
+  </block>
+  <block type="lora_has_packet"></block>
+  <block type="lora_received"></block>
+  <block type="lora_rssi"></block>
+  <block type="lora_snr"></block>
+</category>

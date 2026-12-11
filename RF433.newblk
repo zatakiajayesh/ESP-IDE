@@ -1,0 +1,300 @@
+// RF433 add-on for ESP IDE
+
+/*
+{
+  "id": "RF433",
+  "name": "RF433",
+  "description": "433 MHz RF receiver and transmitter blocks for ESP devices.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["RF", "433 MHz", "Radio", "Wireless", "Communication"],
+  "screenshots": ["RF433.png"],
+  "changelog": "v1.0.0 - Initial RF433 block set."
+}
+*/
+
+function addRf433Lib() {
+  if (!Blockly.Python.definitions_['rf433_lib']) {
+    Blockly.Python.definitions_['rf433_lib'] = `
+try:
+
+from machine import Pin
+except ImportError:
+    Pin = None
+
+import time
+
+_rf433_rx_pin = None
+_rf433_tx_pin = None
+_rf433_pulses = []
+_rf433_last_pulse = 0
+_rf433_received_message = ""
+_rf433_rx_available = False
+_rf433_message = ""
+
+def _rf433_rx_edge(pin):
+    global _rf433_last_pulse
+    now = time.ticks_us()
+    duration = time.ticks_diff(now, _rf433_last_pulse)
+    if _rf433_last_pulse and 30 < duration < 30000:
+        _rf433_pulses.append((pin.value(), duration))
+    _rf433_last_pulse = now
+
+def _rf433_wait_rx(timeout_ms=500):
+    global _rf433_pulses, _rf433_last_pulse, _rf433_received_message, _rf433_rx_available
+    _rf433_pulses = []
+    _rf433_last_pulse = time.ticks_us()
+    _rf433_rx_available = False
+    deadline = time.ticks_ms() + timeout_ms
+    while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+        time.sleep_ms(2)
+    if len(_rf433_pulses) < 20:
+        _rf433_received_message = ""
+        return
+
+    decoded = bytearray()
+    in_message = False
+    current_byte = 0
+    bit_count = 0
+    i = 0
+    while i + 1 < len(_rf433_pulses):
+        first_state, first_duration = _rf433_pulses[i]
+        second_state, second_duration = _rf433_pulses[i + 1]
+        if not in_message:
+            if first_state == 0 and second_state == 1 and first_duration > 800 and second_duration > 800:
+                in_message = True
+                i += 2
+                continue
+        else:
+            if first_state == 0 and second_state == 1 and first_duration > 800 and second_duration > 800:
+                break
+            if first_duration > 250 and first_duration < 750 and second_duration > 250 and second_duration < 750:
+                if first_state == 1 and second_state == 0:
+                    bit = 1
+                elif first_state == 0 and second_state == 1:
+                    bit = 0
+                else:
+                    i += 1
+                    continue
+                current_byte = (current_byte << 1) | bit
+                bit_count += 1
+                if bit_count == 8:
+                    if current_byte == 0:
+                        break
+                    decoded.append(current_byte)
+                    current_byte = 0
+                    bit_count = 0
+        i += 2
+
+    if decoded:
+        try:
+            _rf433_received_message = decoded.decode("utf-8")
+        except Exception:
+            _rf433_received_message = decoded.decode("utf-8", "replace")
+        _rf433_rx_available = True
+
+def _rf433_wait_tx(timeout_ms=500):
+    time.sleep_ms(timeout_ms)
+
+def _rf433_send_message(message):
+    if _rf433_tx_pin is None:
+        return
+    text = str(message)
+    for unused in range(6):
+        _rf433_tx_pin.value(1)
+        time.sleep_us(500)
+        _rf433_tx_pin.value(0)
+        time.sleep_us(500)
+    _rf433_tx_pin.value(0)
+    time.sleep_us(1000)
+    _rf433_tx_pin.value(1)
+    time.sleep_us(1000)
+    for value in text.encode("utf-8"):
+        for shift in range(7, -1, -1):
+            bit = (value >> shift) & 1
+            if bit:
+                _rf433_tx_pin.value(1)
+                time.sleep_us(500)
+                _rf433_tx_pin.value(0)
+                time.sleep_us(500)
+            else:
+                _rf433_tx_pin.value(0)
+                time.sleep_us(500)
+                _rf433_tx_pin.value(1)
+                time.sleep_us(500)
+    _rf433_tx_pin.value(0)
+    time.sleep_us(1000)
+    _rf433_tx_pin.value(1)
+    time.sleep_us(1000)
+    _rf433_tx_pin.value(0)
+`;
+  }
+}
+
+Blockly.Python['rf433_init_receiver'] = function(block) {
+  addRf433Lib();
+  var pin = Blockly.Python.valueToCode(block, 'PIN', Blockly.Python.ORDER_ATOMIC) || '11';
+  return '_rf433_rx_pin = Pin(' + pin + ', Pin.IN) if Pin is not None else None\n' +
+    'if _rf433_rx_pin is not None:\n' +
+    '    _rf433_rx_pin.irq(trigger=Pin.IRQ_RISING | Pin.IRQ_FALLING, handler=_rf433_rx_edge)\n';
+};
+
+Blockly.Python['rf433_init_transmitter'] = function(block) {
+  addRf433Lib();
+  var pin = Blockly.Python.valueToCode(block, 'PIN', Blockly.Python.ORDER_ATOMIC) || '12';
+  return '_rf433_tx_pin = Pin(' + pin + ', Pin.OUT) if Pin is not None else None\n' +
+    'if _rf433_tx_pin is not None:\n' +
+    '    _rf433_tx_pin.value(0)\n';
+};
+
+Blockly.Python['rf433_define_message'] = function(block) {
+  addRf433Lib();
+  var message = Blockly.Python.valueToCode(block, 'MESSAGE', Blockly.Python.ORDER_ATOMIC) || "''";
+  return '_rf433_message = str(' + message + ')\n';
+};
+
+Blockly.Python['rf433_send_message_full'] = function(block) {
+  addRf433Lib();
+  var message = Blockly.Python.valueToCode(block, 'MESSAGE', Blockly.Python.ORDER_ATOMIC) || "''";
+  return '_rf433_send_message(' + message + ')\n';
+};
+
+Blockly.Python['rf433_send_message'] = function(block) {
+  addRf433Lib();
+  return '_rf433_send_message(_rf433_message)\n';
+};
+
+Blockly.Python['rf433_wait_rx'] = function(block) {
+  addRf433Lib();
+  return '_rf433_wait_rx()\n';
+};
+
+Blockly.Python['rf433_wait_tx'] = function(block) {
+  addRf433Lib();
+  return '_rf433_wait_tx()\n';
+};
+
+Blockly.Python['rf433_reception_message'] = function(block) {
+  addRf433Lib();
+  return ['_rf433_rx_available', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['rf433_receive_message'] = function(block) {
+  addRf433Lib();
+  return ['_rf433_received_message', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Blocks['rf433_init_receiver'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Initialize the radio receiver')
+      .appendField(new Blockly.FieldImage('RF433.png', 74, 44, '*'));
+    this.appendValueInput('PIN')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('PIN');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_init_transmitter'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Initialize the radio transmitter')
+      .appendField(new Blockly.FieldImage('RF433.png', 74, 44, '*'));
+    this.appendValueInput('PIN')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('PIN');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_define_message'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Define the message to send');
+    this.appendValueInput('MESSAGE')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Message');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_send_message_full'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Send the message');
+    this.appendValueInput('MESSAGE').setCheck('String');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_send_message'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Send the message');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_wait_rx'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Wait for the message');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_wait_tx'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Waiting for the message to finish');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_reception_message'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Receiving message');
+    this.setOutput(true, 'Boolean');
+    this.setColour('#3d78c3');
+  }
+};
+
+Blockly.Blocks['rf433_receive_message'] = {
+  init: function() {
+    this.appendDummyInput().appendField('message received');
+    this.setOutput(true, 'String');
+    this.setColour('#3d78c3');
+  }
+};
+
+<!toolbox!>
+
+<category name="RF433" colour="#3d78c3">
+  <block type="rf433_init_receiver">
+    <value name="PIN"><shadow type="math_number"><field name="NUM">11</field></shadow></value>
+  </block>
+  <block type="rf433_init_transmitter">
+    <value name="PIN"><shadow type="math_number"><field name="NUM">12</field></shadow></value>
+  </block>
+  <block type="rf433_define_message">
+    <value name="MESSAGE"><shadow type="text"><field name="TEXT">Hello</field></shadow></value>
+  </block>
+  <block type="rf433_send_message"></block>
+  <block type="rf433_wait_rx"></block>
+  <block type="rf433_wait_tx"></block>
+  <block type="rf433_reception_message"></block>
+  <block type="rf433_receive_message"></block>
+</category>

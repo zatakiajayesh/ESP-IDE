@@ -1,0 +1,111 @@
+// Google Sheets add-on for ESP IDE
+
+/*
+{
+  "id": "GoogleSheet",
+  "name": "Google Sheet",
+  "description": "Send cell data to a Google Spreadsheet through a Google Apps Script deployment.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["Google", "Spreadsheet", "Sheets", "Cloud", "HTTP"],
+  "screenshots": ["google-sheet.png"],
+  "changelog": "v1.0.0 - Initial Google Sheets block set."
+}
+*/
+
+function addGoogleSheetLib() {
+  if (!Blockly.Python.definitions_['google_sheet_lib']) {
+    Blockly.Python.definitions_['google_sheet_lib'] = `
+try:
+    import urequests as requests
+except ImportError:
+    try:
+        import requests
+    except ImportError:
+        requests = None
+
+try:
+import ujson
+except ImportError:
+ import json as ujson
+
+_google_sheet_data = {}
+`;
+  }
+}
+
+Blockly.Python['google_sheet_send'] = function(block) {
+  addGoogleSheetLib();
+  var deployment = Blockly.Python.valueToCode(block, 'DEPLOYMENT', Blockly.Python.ORDER_ATOMIC) || "''";
+  var rows = Blockly.Python.statementToCode(block, 'CELLS');
+  rows = rows || '';
+  var code = '_google_sheet_data = {}\n' + rows;
+  code += 'if requests is not None:\n';
+  code += '    requests.post(' + deployment + ', data=ujson.dumps(_google_sheet_data), headers={"Content-Type": "application/json"})\n';
+  return code;
+};
+
+Blockly.Python['google_sheet_cell'] = function(block) {
+  addGoogleSheetLib();
+  var cell = Blockly.Python.valueToCode(block, 'CELL', Blockly.Python.ORDER_ATOMIC) || "''";
+  var content = Blockly.Python.valueToCode(block, 'CONTENT', Blockly.Python.ORDER_ATOMIC) || "''";
+  return '_google_sheet_data[' + cell + '] = ' + content + '\n';
+};
+
+Blockly.Blocks['google_sheet_send'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Send data to a Google spreadsheet')
+      .appendField('#')
+      .appendField(new Blockly.FieldNumber(1, 1), 'NUMBER');
+    this.appendValueInput('DEPLOYMENT')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('Deployment Code');
+    this.appendStatementInput('CELLS')
+      .setCheck(null)
+      .appendField('Cells');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#34a853');
+    this.setTooltip('Send one or more cells to a Google Apps Script spreadsheet deployment.');
+    this.setHelpUrl('');
+  }
+};
+
+Blockly.Blocks['google_sheet_cell'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Cell');
+    this.appendValueInput('CELL')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT);
+    this.appendValueInput('CONTENT')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('content');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#34a853');
+    this.setTooltip('Add a cell name and value to the Google Sheets payload.');
+    this.setHelpUrl('');
+  }
+};
+
+<!toolbox!>
+
+<category name="Google Sheet" colour="#34a853">
+  <block type="google_sheet_send">
+    <value name="DEPLOYMENT"><shadow type="text"><field name="TEXT">Deployment Code</field></shadow></value>
+    <statement name="CELLS">
+      <block type="google_sheet_cell">
+        <value name="CELL"><shadow type="text"><field name="TEXT">A1</field></shadow></value>
+        <value name="CONTENT"><shadow type="text"><field name="TEXT">content</field></shadow></value>
+      </block>
+    </statement>
+  </block>
+
+  <block type="google_sheet_cell">
+    <value name="CELL"><shadow type="text"><field name="TEXT">A1</field></shadow></value>
+    <value name="CONTENT"><shadow type="text"><field name="TEXT">content</field></shadow></value>
+  </block>
+</category>

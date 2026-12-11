@@ -1,0 +1,198 @@
+// Bluetooth add-on for ESP IDE
+
+/*
+{
+  "id": "Bluetooth",
+  "name": "Bluetooth",
+  "description": "Bluetooth Low Energy blocks for receiving data and sending values to a plotter.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["Bluetooth", "BLE", "Wireless", "Plotter", "Communication"],
+  "screenshots": ["bluetooth.png"],
+  "changelog": "v1.0.0 - Initial Bluetooth BLE block set."
+}
+*/
+
+function addBluetoothLib() {
+  if (!Blockly.Python.definitions_['bluetooth_lib']) {
+    Blockly.Python.definitions_['bluetooth_lib'] = `
+try:
+    import bluetooth
+except ImportError:
+    bluetooth = None
+
+try:
+    import struct
+except ImportError:
+    struct = None
+
+_ble = None
+_ble_name = "ESP32"
+_ble_received = b""
+_ble_has_received = False
+_ble_plotter_data = ""
+_ble_rx_handle = None
+_ble_tx_handle = None
+
+_BLE_SERVICE_UUID = bluetooth.UUID("6E400001-B5A3-F393-E0A9-E50E24DCCA9E") if bluetooth is not None else None
+_BLE_RX_UUID = bluetooth.UUID("6E400002-B5A3-F393-E0A9-E50E24DCCA9E") if bluetooth is not None else None
+_BLE_TX_UUID = bluetooth.UUID("6E400003-B5A3-F393-E0A9-E50E24DCCA9E") if bluetooth is not None else None
+
+def _ble_advertise():
+    if _ble is None:
+        return
+    name = bytes(_ble_name, "utf-8")
+    payload = bytearray([len(name) + 1, 0x09]) + name
+    _ble.gap_advertise(100000, adv_data=payload)
+
+def _ble_irq(event, data):
+    global _ble_received, _ble_has_received
+    if bluetooth is None:
+        return
+    if event == 1:
+        _ble_advertise()
+    elif event == 3:
+        conn_handle, value_handle = data
+        if value_handle == _ble_rx_handle:
+            _ble_received = _ble.gatts_read(value_handle)
+            _ble_has_received = True
+
+def _ble_start(name):
+    global _ble, _ble_name, _ble_rx_handle, _ble_tx_handle
+    _ble_name = str(name)
+    if bluetooth is None:
+        return
+    _ble = bluetooth.BLE()
+    _ble.active(True)
+    service = (
+        (_BLE_SERVICE_UUID,
+         ((_BLE_TX_UUID, bluetooth.FLAG_NOTIFY),
+          (_BLE_RX_UUID, bluetooth.FLAG_WRITE))),
+    )
+    (( _ble_tx_handle, _ble_rx_handle),) = _ble.gatts_register_services(service)
+    _ble.irq(_ble_irq)
+    _ble_advertise()
+
+def _ble_set_plotter_sensor(name, value):
+    global _ble_plotter_data
+    _ble_plotter_data = str(name) + ":" + str(value)
+
+def _ble_send_plotter(value):
+    global _ble_plotter_data
+    if value is not None:
+        _ble_plotter_data = str(value)
+    if _ble is not None and _ble_tx_handle is not None:
+        payload = bytes(_ble_plotter_data, "utf-8")
+        _ble.gatts_write(_ble_tx_handle, payload, send_update=True)
+`;
+  }
+}
+
+Blockly.Python['bluetooth_setup'] = function(block) {
+  addBluetoothLib();
+  var name = block.getFieldValue('NAME') || 'MyBluetooth';
+  return '_ble_start(' + Blockly.Python.quote_(name) + ')\n';
+};
+
+Blockly.Python['bluetooth_define_received'] = function(block) {
+  addBluetoothLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return name + ' = _ble_received\n';
+};
+
+Blockly.Python['bluetooth_check_received'] = function(block) {
+  addBluetoothLib();
+  return ['_ble_has_received', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['bluetooth_configure_plotter'] = function(block) {
+  addBluetoothLib();
+  var sensor = block.getFieldValue('SENSOR') || 'Sensor 1';
+  var value = Blockly.Python.valueToCode(block, 'VALUE', Blockly.Python.ORDER_ATOMIC) || '0';
+  return '_ble_set_plotter_sensor(' + Blockly.Python.quote_(sensor) + ', ' + value + ')\n';
+};
+
+Blockly.Python['bluetooth_send_plotter'] = function(block) {
+  addBluetoothLib();
+  var value = Blockly.Python.valueToCode(block, 'VALUE', Blockly.Python.ORDER_ATOMIC);
+  return '_ble_send_plotter(' + (value || 'None') + ')\n';
+};
+
+Blockly.Blocks['bluetooth_setup'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Set up and start Bluetooth named')
+      .appendField(new Blockly.FieldTextInput('MyBluetooth'), 'NAME');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#6e78bd');
+    this.setTooltip('Start a Bluetooth Low Energy peripheral with a device name.');
+  }
+};
+
+Blockly.Blocks['bluetooth_define_received'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Define received BLE data for')
+      .appendField(new Blockly.FieldVariable('received_data'), 'NAME');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#6e78bd');
+  }
+};
+
+Blockly.Blocks['bluetooth_check_received'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Check received data');
+    this.setOutput(true, 'Boolean');
+    this.setColour('#9bc34b');
+  }
+};
+
+Blockly.Blocks['bluetooth_configure_plotter'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('⚙')
+      .appendField('Configure plotter for sensors')
+      .appendField(new Blockly.FieldDropdown([
+        ['Sensor 1', 'Sensor 1'],
+        ['Sensor 2', 'Sensor 2'],
+        ['Sensor 3', 'Sensor 3'],
+        ['Sensor 4', 'Sensor 4']
+      ]), 'SENSOR');
+    this.appendValueInput('VALUE')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('value');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#6e78bd');
+  }
+};
+
+Blockly.Blocks['bluetooth_send_plotter'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Send data to the plotter');
+    this.appendValueInput('VALUE')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#9bc34b');
+  }
+};
+
+<!toolbox!>
+
+<category name="Bluetooth" colour="#6e78bd">
+  <block type="bluetooth_setup"></block>
+  <block type="bluetooth_define_received">
+  </block>
+  <block type="bluetooth_check_received"></block>
+  <block type="bluetooth_configure_plotter">
+    <value name="VALUE"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
+  </block>
+  <block type="bluetooth_send_plotter">
+    <value name="VALUE"><shadow type="math_number"><field name="NUM">0</field></shadow></value>
+  </block>
+</category>

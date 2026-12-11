@@ -1,0 +1,291 @@
+// Telegram add-on for ESP IDE
+
+/*
+{
+  "id": "Telegram",
+  "name": "Telegram",
+  "description": "Send and receive Telegram Bot messages through the Telegram Bot API.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["Telegram", "Bot", "Chat", "HTTP", "Network"],
+  "screenshots": [],
+  "changelog": "v1.0.0 - Initial Telegram Bot block set."
+}
+*/
+
+function addTelegramLib() {
+  if (!Blockly.Python.definitions_['telegram_lib']) {
+    Blockly.Python.definitions_['telegram_lib'] = `
+try:
+    import urequests
+except ImportError:
+    try:
+        import xrequests as urequests
+    except ImportError:
+        urequests = None
+
+try:
+    import ujson
+except ImportError:
+    import json as ujson
+
+import time
+
+_telegram_token = ""
+_telegram_chat_id = ""
+_telegram_last_update_id = 0
+_telegram_received_text = ""
+_telegram_received_chat_id = ""
+_telegram_has_message = False
+_telegram_last_response = None
+_telegram_last_error = ""
+
+def _telegram_set(token, chat_id=""):
+    global _telegram_token, _telegram_chat_id
+    _telegram_token = str(token)
+    _telegram_chat_id = str(chat_id)
+    return _telegram_token != ""
+
+def _telegram_url(method):
+    return "https://api.telegram.org/bot" + _telegram_token + "/" + method
+
+def _telegram_send_message(message, chat_id=None):
+    global _telegram_last_response, _telegram_last_error
+    if urequests is None or not _telegram_token:
+        _telegram_last_error = "Telegram HTTP library or bot token unavailable"
+        return False
+    target = str(_telegram_chat_id if chat_id is None else chat_id)
+    if not target:
+        _telegram_last_error = "Telegram chat ID is empty"
+        return False
+    try:
+        response = urequests.post(
+            _telegram_url("sendMessage"),
+            json={"chat_id": target, "text": str(message)}
+        )
+        _telegram_last_response = response
+        result = False
+        if hasattr(response, "json"):
+            data = response.json()
+            result = bool(data.get("ok", False))
+        if hasattr(response, "close"):
+            response.close()
+        _telegram_last_error = "" if result else "Telegram sendMessage failed"
+        return result
+    except Exception as error:
+        _telegram_last_error = str(error)
+        return False
+
+def _telegram_get_updates(timeout=30, chat_id=None):
+    global _telegram_last_update_id, _telegram_received_text
+    global _telegram_received_chat_id, _telegram_has_message, _telegram_last_response
+    global _telegram_last_error
+    _telegram_has_message = False
+    if urequests is None or not _telegram_token:
+        _telegram_last_error = "Telegram HTTP library or bot token unavailable"
+        return False
+    try:
+        params = {
+            "offset": _telegram_last_update_id + 1,
+            "timeout": max(0, int(timeout)),
+            "limit": 100
+        }
+        response = urequests.get(_telegram_url("getUpdates"), params=params)
+        _telegram_last_response = response
+        data = response.json()
+        if hasattr(response, "close"):
+            response.close()
+        if not data.get("ok", False):
+            _telegram_last_error = "Telegram getUpdates failed"
+            return False
+        for update in data.get("result", []):
+            update_id = update.get("update_id", 0)
+            if update_id >= _telegram_last_update_id:
+                _telegram_last_update_id = update_id
+            message = update.get("message") or update.get("channel_post")
+            if not message:
+                continue
+            incoming_chat_id = str(message.get("chat", {}).get("id", ""))
+            if chat_id is not None and str(chat_id) and incoming_chat_id != str(chat_id):
+                continue
+            text = message.get("text")
+            if text is not None:
+                _telegram_received_text = str(text)
+                _telegram_received_chat_id = incoming_chat_id
+                _telegram_has_message = True
+                _telegram_last_error = ""
+                if chat_id is None and not _telegram_chat_id:
+                    _telegram_chat_id = incoming_chat_id
+                return True
+        _telegram_last_error = ""
+        return False
+    except Exception as error:
+        _telegram_last_error = str(error)
+        return False
+
+def _telegram_send_photo(photo_url, caption="", chat_id=None):
+    global _telegram_last_response, _telegram_last_error
+    if urequests is None or not _telegram_token:
+        _telegram_last_error = "Telegram HTTP library or bot token unavailable"
+        return False
+    target = str(_telegram_chat_id if chat_id is None else chat_id)
+    if not target:
+        _telegram_last_error = "Telegram chat ID is empty"
+        return False
+    try:
+        response = urequests.post(
+            _telegram_url("sendPhoto"),
+            json={"chat_id": target, "photo": str(photo_url), "caption": str(caption)}
+        )
+        _telegram_last_response = response
+        data = response.json() if hasattr(response, "json") else {"ok": False}
+        if hasattr(response, "close"):
+            response.close()
+        result = bool(data.get("ok", False))
+        _telegram_last_error = "" if result else "Telegram sendPhoto failed"
+        return result
+    except Exception as error:
+        _telegram_last_error = str(error)
+        return False
+`;
+  }
+}
+
+Blockly.Python['telegram_setup'] = function(block) {
+  addTelegramLib();
+  var token = Blockly.Python.valueToCode(block, 'TOKEN', Blockly.Python.ORDER_ATOMIC) || "''";
+  var chatId = Blockly.Python.valueToCode(block, 'CHAT_ID', Blockly.Python.ORDER_ATOMIC) || "''";
+  return '_telegram_set(' + token + ', ' + chatId + ')\n';
+};
+
+Blockly.Python['telegram_send_message'] = function(block) {
+  addTelegramLib();
+  var message = Blockly.Python.valueToCode(block, 'MESSAGE', Blockly.Python.ORDER_ATOMIC) || "''";
+  var chatId = Blockly.Python.valueToCode(block, 'CHAT_ID', Blockly.Python.ORDER_ATOMIC);
+  var hasChatId = chatId && chatId !== "''" && chatId !== '""';
+  return '_telegram_send_message(' + message + (hasChatId ? ', ' + chatId : '') + ')\n';
+};
+
+Blockly.Python['telegram_send_photo'] = function(block) {
+  addTelegramLib();
+  var photo = Blockly.Python.valueToCode(block, 'PHOTO', Blockly.Python.ORDER_ATOMIC) || "''";
+  var caption = Blockly.Python.valueToCode(block, 'CAPTION', Blockly.Python.ORDER_ATOMIC) || "''";
+  var chatId = Blockly.Python.valueToCode(block, 'CHAT_ID', Blockly.Python.ORDER_ATOMIC);
+  var hasChatId = chatId && chatId !== "''" && chatId !== '""';
+  return '_telegram_send_photo(' + photo + ', ' + caption + (hasChatId ? ', ' + chatId : '') + ')\n';
+};
+
+Blockly.Python['telegram_get_updates'] = function(block) {
+  addTelegramLib();
+  var timeout = Blockly.Python.valueToCode(block, 'TIMEOUT', Blockly.Python.ORDER_ATOMIC) || '30';
+  var chatId = Blockly.Python.valueToCode(block, 'CHAT_ID', Blockly.Python.ORDER_ATOMIC);
+  var hasChatId = chatId && chatId !== "''" && chatId !== '""';
+  return '_telegram_get_updates(' + timeout + (hasChatId ? ', ' + chatId : '') + ')\n';
+};
+
+Blockly.Python['telegram_has_message'] = function(block) {
+  addTelegramLib();
+  return ['_telegram_has_message', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['telegram_received_text'] = function(block) {
+  addTelegramLib();
+  return ['_telegram_received_text', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['telegram_received_chat_id'] = function(block) {
+  addTelegramLib();
+  return ['_telegram_received_chat_id', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Python['telegram_last_error'] = function(block) {
+  addTelegramLib();
+  return ['_telegram_last_error', Blockly.Python.ORDER_ATOMIC];
+};
+
+Blockly.Blocks['telegram_setup'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Configure Telegram bot');
+    this.appendValueInput('TOKEN').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Bot token');
+    this.appendValueInput('CHAT_ID').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Default chat ID');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#4097c9');
+    this.setTooltip('Configure the Telegram Bot API token and optional default chat ID.');
+  }
+};
+
+Blockly.Blocks['telegram_send_message'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Telegram send message');
+    this.appendValueInput('MESSAGE').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Message');
+    this.appendValueInput('CHAT_ID').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Chat ID');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#4097c9');
+  }
+};
+
+Blockly.Blocks['telegram_send_photo'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Telegram send photo URL');
+    this.appendValueInput('PHOTO').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Photo URL');
+    this.appendValueInput('CAPTION').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Caption');
+    this.appendValueInput('CHAT_ID').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Chat ID');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#4097c9');
+  }
+};
+
+Blockly.Blocks['telegram_get_updates'] = {
+  init: function() {
+    this.appendDummyInput().appendField('Telegram get updates');
+    this.appendValueInput('TIMEOUT').setCheck('Number').setAlign(Blockly.ALIGN_RIGHT).appendField('Timeout seconds');
+    this.appendValueInput('CHAT_ID').setCheck('String').setAlign(Blockly.ALIGN_RIGHT).appendField('Chat ID');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#4097c9');
+  }
+};
+
+function addTelegramReporter_(label, blockName, outputCheck) {
+  Blockly.Blocks[blockName] = {
+    init: function() {
+      this.appendDummyInput().appendField(label);
+      this.setOutput(true, outputCheck || null);
+      this.setColour('#72afd0');
+    }
+  };
+}
+
+addTelegramReporter_('Telegram message received', 'telegram_has_message', 'Boolean');
+addTelegramReporter_('Telegram received text', 'telegram_received_text', 'String');
+addTelegramReporter_('Telegram received chat ID', 'telegram_received_chat_id', 'String');
+addTelegramReporter_('Telegram last error', 'telegram_last_error', 'String');
+
+<!toolbox!>
+
+<category name="Telegram" colour="#4097c9">
+  <block type="telegram_setup">
+    <value name="TOKEN"><shadow type="text"><field name="TEXT">123456:YOUR_BOT_TOKEN</field></shadow></value>
+    <value name="CHAT_ID"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+  <block type="telegram_send_message">
+    <value name="MESSAGE"><shadow type="text"><field name="TEXT">Hello from ESP IDE</field></shadow></value>
+    <value name="CHAT_ID"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+  <block type="telegram_send_photo">
+    <value name="PHOTO"><shadow type="text"><field name="TEXT">https://example.com/image.jpg</field></shadow></value>
+    <value name="CAPTION"><shadow type="text"><field name="TEXT">ESP IDE photo</field></shadow></value>
+    <value name="CHAT_ID"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+  <block type="telegram_get_updates">
+    <value name="TIMEOUT"><shadow type="math_number"><field name="NUM">30</field></shadow></value>
+    <value name="CHAT_ID"><shadow type="text"><field name="TEXT"></field></shadow></value>
+  </block>
+  <block type="telegram_has_message"></block>
+  <block type="telegram_received_text"></block>
+  <block type="telegram_received_chat_id"></block>
+  <block type="telegram_last_error"></block>
+</category>

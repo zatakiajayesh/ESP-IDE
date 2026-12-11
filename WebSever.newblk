@@ -1,0 +1,292 @@
+// Web Server add-on for ESP IDE
+
+/*
+{
+  "id": "WebServer",
+  "name": "Web Server",
+  "description": "Blocks for running a simple HTTP web server on ESP devices.",
+  "version": "1.0.0",
+  "author": "Jayesh Zatkia + AI",
+  "tags": ["Web", "HTTP", "Server", "Network", "Website"],
+  "screenshots": ["WebServer.png"],
+  "changelog": "v1.0.0 - Initial web server block set."
+}
+*/
+
+function addWebServerLib() {
+  if (!Blockly.Python.definitions_['web_server_lib']) {
+    Blockly.Python.definitions_['web_server_lib'] = `
+import socket
+
+_web_server_socket = None
+_web_routes = {}
+_web_args = {}
+_web_documents_path = "/"
+_web_template_data = {}
+_web_client = None
+
+def _web_parse_request(request):
+    global _web_args
+    try:
+        line = request.decode("utf-8").split("\\r\\n")[0]
+        parts = line.split(" ")
+        path = parts[1] if len(parts) > 1 else "/"
+        if "?" in path:
+            path, query = path.split("?", 1)
+        else:
+            query = ""
+        _web_args = {}
+        for item in query.split("&"):
+            if "=" in item:
+                key, value = item.split("=", 1)
+                _web_args[key] = value
+        return path
+    except Exception:
+        return "/"
+`;
+  }
+}
+
+Blockly.Python['web_begin'] = function(block) {
+  addWebServerLib();
+  var port = block.getFieldValue('PORT') || '80';
+  var code = '_web_server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n';
+  code += '_web_server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n';
+  code += '_web_server_socket.bind(("0.0.0.0", ' + port + '))\n';
+  code += '_web_server_socket.listen(5)\n';
+  return code;
+};
+
+Blockly.Python['web_set_callback'] = function(block) {
+  addWebServerLib();
+  var path = Blockly.Python.quote_(block.getFieldValue('PATH_FIELD') || '/');
+  var callback = block.getFieldValue('CALLBACK') || 'handleCmd';
+  var callbackId = callback.replace(/[^a-zA-Z0-9_]/g, '_');
+  var branch = Blockly.Python.statementToCode(block, 'DO') || '  pass\n';
+  var code = 'def ' + callbackId + '():\n';
+  code += branch;
+  code += '_web_routes[' + path + '] = ' + callbackId + '\n';
+  return code;
+};
+
+Blockly.Python['web_arg_variable'] = function(block) {
+  addWebServerLib();
+  var name = Blockly.Python.nameDB_.getName(block.getFieldValue('NAME'), Blockly.Variables.NAME_TYPE);
+  return name + ' = _web_args.get(' + Blockly.Python.quote_(name) + ', "")\n';
+};
+
+Blockly.Python['web_arg_value'] = function(block) {
+  addWebServerLib();
+  var key = Blockly.Python.valueToCode(block, 'KEY', Blockly.Python.ORDER_ATOMIC) || "''";
+  return ['_web_args.get(' + key + ', "")', Blockly.Python.ORDER_FUNCTION_CALL];
+};
+
+Blockly.Python['web_send_response'] = function(block) {
+  addWebServerLib();
+  var status = Blockly.Python.valueToCode(block, 'STATUS', Blockly.Python.ORDER_ATOMIC) || '200';
+  var content = Blockly.Python.valueToCode(block, 'CONTENT', Blockly.Python.ORDER_ATOMIC) || "''";
+  var mime = Blockly.Python.valueToCode(block, 'MIME', Blockly.Python.ORDER_ATOMIC) || "'text/html'";
+  var code = 'if _web_client is not None:\n';
+  code += '    _web_response = str(' + content + ').encode("utf-8")\n';
+  code += '    _web_client.sendall(("HTTP/1.1 " + str(' + status + ') + " OK\\r\\nContent-Type: " + str(' + mime + ') + "\\r\\nContent-Length: " + str(len(_web_response)) + "\\r\\nConnection: close\\r\\n\\r\\n").encode("utf-8") + _web_response)\n';
+  code += '    _web_client.close()\n';
+  code += '    _web_client = None\n';
+  return code;
+};
+
+Blockly.Python['web_send_error'] = function(block) {
+  addWebServerLib();
+  var status = Blockly.Python.valueToCode(block, 'STATUS', Blockly.Python.ORDER_ATOMIC) || '400';
+  var content = Blockly.Python.valueToCode(block, 'CONTENT', Blockly.Python.ORDER_ATOMIC) || "'Bad Request'";
+  var code = 'if _web_client is not None:\n';
+  code += '    _web_response = str(' + content + ').encode("utf-8")\n';
+  code += '    _web_client.sendall(("HTTP/1.1 " + str(' + status + ') + " ERROR\\r\\nContent-Type: text/plain\\r\\nContent-Length: " + str(len(_web_response)) + "\\r\\nConnection: close\\r\\n\\r\\n").encode("utf-8") + _web_response)\n';
+  code += '    _web_client.close()\n';
+  code += '    _web_client = None\n';
+  return code;
+};
+
+Blockly.Python['web_start'] = function(block) {
+  addWebServerLib();
+  var code = 'while _web_server_socket is not None:\n';
+  code += '    _web_client, _web_address = _web_server_socket.accept()\n';
+  code += '    _web_request = _web_client.recv(1024)\n';
+  code += '    _web_path = _web_parse_request(_web_request)\n';
+  code += '    if _web_path in _web_routes:\n';
+  code += '        _web_routes[_web_path]()\n';
+  code += '    else:\n';
+  code += '        _web_response = b"Not Found"\n';
+  code += '        _web_client.sendall(b"HTTP/1.1 404 Not Found\\r\\nContent-Type: text/plain\\r\\nContent-Length: 9\\r\\nConnection: close\\r\\n\\r\\n" + _web_response)\n';
+  code += '        _web_client.close()\n';
+  code += '        _web_client = None\n';
+  return code;
+};
+
+Blockly.Python['web_documents_path'] = function(block) {
+  addWebServerLib();
+  var path = Blockly.Python.valueToCode(block, 'PATH', Blockly.Python.ORDER_ATOMIC) || "'/www2'";
+  return '_web_documents_path = ' + path + '\n';
+};
+
+Blockly.Python['web_template_data'] = function(block) {
+  addWebServerLib();
+  var data = Blockly.Python.valueToCode(block, 'DATA', Blockly.Python.ORDER_ATOMIC) || '{}';
+  return '_web_template_data = ' + data + '\n';
+};
+
+Blockly.Blocks['web_begin'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Begin HTTP web server');
+    this.appendDummyInput()
+      .appendField('port')
+      .appendField(new Blockly.FieldNumber(80, 1, 65535), 'PORT');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_set_callback'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Set callback on path')
+      .appendField(new Blockly.FieldTextInput('/'), 'PATH_FIELD');
+    this.appendDummyInput()
+      .appendField('callback')
+      .appendField(new Blockly.FieldTextInput('handleCmd'), 'CALLBACK');
+    this.appendStatementInput('DO')
+      .appendField('do');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_arg_variable'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField(new Blockly.FieldVariable('led'), 'NAME')
+      .appendField('in args');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_arg_value'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Get args value of key');
+    this.appendValueInput('KEY')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField(new Blockly.FieldVariable('led'), 'NAME');
+    this.setOutput(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_send_response'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Sent HTTP response to client OK');
+    this.appendValueInput('STATUS')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('status code');
+    this.appendValueInput('CONTENT')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('content');
+    this.appendValueInput('MIME')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('MIME');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_send_error'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Sent HTTP response to client ERROR');
+    this.appendValueInput('STATUS')
+      .setCheck('Number')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('status code');
+    this.appendValueInput('CONTENT')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT)
+      .appendField('content');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_start'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Start HTTP web server');
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_documents_path'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Set HTML documents path');
+    this.appendValueInput('PATH')
+      .setCheck('String')
+      .setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+Blockly.Blocks['web_template_data'] = {
+  init: function() {
+    this.appendDummyInput()
+      .appendField('Set HTML template data');
+    this.appendValueInput('DATA')
+      .setAlign(Blockly.ALIGN_RIGHT);
+    this.setPreviousStatement(true, null);
+    this.setNextStatement(true, null);
+    this.setColour('#d65aa5');
+  }
+};
+
+<!toolbox!>
+
+<category name="Web Server" colour="#d65aa5">
+  <block type="web_begin">
+    <field name="PORT">80</field>
+  </block>
+  <block type="web_set_callback">
+    <field name="PATH_FIELD">/</field>
+    <field name="CALLBACK">handleCmd</field>
+  </block>
+  <block type="web_arg_variable"></block>
+  <block type="web_arg_value">
+    <value name="KEY"><shadow type="text"><field name="TEXT">led</field></shadow></value>
+  </block>
+  <block type="web_send_response">
+    <value name="STATUS"><shadow type="math_number"><field name="NUM">200</field></shadow></value>
+    <value name="CONTENT"><shadow type="text"><field name="TEXT">You reached MicroPython WebServer!</field></shadow></value>
+    <value name="MIME"><shadow type="text"><field name="TEXT">text/html</field></shadow></value>
+  </block>
+  <block type="web_send_error">
+    <value name="STATUS"><shadow type="math_number"><field name="NUM">400</field></shadow></value>
+    <value name="CONTENT"><shadow type="text"><field name="TEXT">Bad Request</field></shadow></value>
+  </block>
+  <block type="web_start"></block>
+  <block type="web_documents_path">
+    <value name="PATH"><shadow type="text"><field name="TEXT">/www2</field></shadow></value>
+  </block>
+  <block type="web_template_data"></block>
+</category>
